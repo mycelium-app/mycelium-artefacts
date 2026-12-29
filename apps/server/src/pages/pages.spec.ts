@@ -23,11 +23,12 @@ beforeEach(async () => {
   sam = await test.person(`sam-${(people += 1)}`)
   work = (await sam.post('/api/groups', { name: 'Work' }).expect(201)).body.id
   harbour = await collection('harbour')
+  const web = { access: 'group', name: 'Web', groupId: work }
   captain = {
     kind: 'agent',
     ownerId: sam.ownerId,
     name: 'Release captain',
-    connectionId: crypto.randomUUID(),
+    connectionId: (await sam.post('/api/connections', web).expect(201)).body.id,
     reader: { kind: 'group', id: work },
     chatId: 'chat-1',
   }
@@ -306,6 +307,33 @@ describe('history', () => {
     expect((await sam.get(`/api/pages/${id}/versions`).expect(200)).body).toHaveLength(3)
     window.close()
   })
+})
+
+it('lets agents only suggest changes to a role that is added or moved below a page of the Swarm collection', async () => {
+  await allow('edit')
+  const team = await page('Team')
+  const outside = (await sam.post('/api/pages', { collectionId: await collection('drafts') }).expect(201))
+    .body.id
+  await test.db.updateTable('users').set({ keepsInstructions: true }).where('id', '=', sam.ownerId).execute()
+  await test.db.updateTable('collections').set({ builtin: 'swarm' }).where('id', '=', harbour).execute()
+  const levelOn = async (id: string) =>
+    (await sam.get(`/api/access/page/${id}`).expect(200)).body.readers.map(
+      (reader: { level: string }) => reader.level,
+    )
+
+  const byPerson = await page('Tester', 'Test.', team)
+  const place = { collectionId: harbour, parentId: team }
+  const byAgent = (await pages.create(captain, { ...place, title: 'Writer', body: 'Write.' })).id
+  await sam.patch(`/api/pages/${outside}`, { place: { ...place, position: 0 } }).expect(200)
+
+  for (const id of [byPerson, byAgent, outside]) {
+    expect(await levelOn(id)).toEqual(['suggest'])
+  }
+
+  const change = { base: 1, body: 'Do less.', reason: '' }
+  expect(await pages.write(captain, byAgent, change)).toMatchObject({ suggestionId: expect.any(String) })
+  expect(await bodyOf(byAgent)).toBe('Write.')
+  expect(await levelOn(await page('Notes'))).toEqual(['edit'])
 })
 
 it('keeps pages that Mycelium still owns read only', async () => {

@@ -137,9 +137,9 @@ export class OauthController {
       return { error: 'unsupported_grant_type' }
     }
 
-    const token = await this.oauth.exchange(parsed.data)
+    const tokens = await this.oauth.exchange(parsed.data)
 
-    if (!token) {
+    if (!tokens) {
       response.status(400)
 
       return {
@@ -148,6 +148,6 @@ export class OauthController {
       }
     }
 
-    return { access_token: token, token_type: 'Bearer' }
+    return { ...tokens, token_type: 'Bearer' }
   }
 }

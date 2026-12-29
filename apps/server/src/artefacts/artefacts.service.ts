@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
 
 import { AccessService } from '../access/access.service.js'
-import { type Actor, groupOf, type Person } from '../auth/actor.js'
+import { type Actor, chatOf, groupOf, type Person } from '../auth/actor.js'
 import { PeopleRepository } from '../auth/people.repository.js'
 import { CLOCK, type Clock } from '../common/clock.js'
 import { badRequest, conflict, forbidden, notFound, Problem } from '../common/problem.js'
@@ -397,6 +397,7 @@ export class ArtefactsService {
       artefactId: id,
       pageId: null,
       groupId: groupOf(actor),
+      ...chatOf(actor),
       baseVersion,
       title: null,
       body: null,

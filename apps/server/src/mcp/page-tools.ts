@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { z } from 'zod'
 
+import { MOST_PAGE_CHARACTERS } from '../constants.js'
 import { targetKind } from '../access/access.schemas.js'
 import { AccessService } from '../access/access.service.js'
 import type { Agent } from '../auth/actor.js'
@@ -92,7 +93,7 @@ export class PageTools {
           .optional()
           .describe('For a new page: the ID of the page to put it under. Leave out for the top.'),
         title: newPage.shape.title.unwrap().optional().describe("The page's title, up to 300 characters."),
-        body: z.string().max(1_000_000).describe('The complete text of the page, as Markdown.'),
+        body: z.string().max(MOST_PAGE_CHARACTERS).describe('The complete text of the page, as Markdown.'),
         base_version: z
           .number()
           .int()

@@ -53,6 +53,7 @@ export class SiteRoutes {
     router.get('/_enter', (request, response) => this.enter(request, response))
     router.use('/assets', express.static(join(config.webDir, 'assets'), { immutable: true, maxAge: '1y' }))
     router.use('/pdfjs', pdfViewer(config.pdfjsDir))
+    router.get('/_pdfjs/{*path}', (_request, response) => response.redirect('/'))
     router.get('/_site', async (request, response) => {
       response.json(await this.sites.contents(await this.siteOf(request)))
     })
@@ -146,7 +147,7 @@ export class SiteRoutes {
     const { title, artefact } = await this.sites.contents(opened.site)
 
     if (artefact?.kind === 'file' && request.path === '/') {
-      await this.showFile(response, opened.site, artefact)
+      await this.showFile(response, opened.site, artefact, request.query['raw'] === '1')
 
       return
     }
@@ -170,10 +171,16 @@ export class SiteRoutes {
       .send(html.replace(/<title>.*?<\/title>/, () => `<title>${escaped(title)}</title>`))
   }
 
-  private async showFile(response: Response, { owner }: Site, artefact: SiteArtefact): Promise<void> {
+  private async showFile(
+    response: Response,
+    { owner }: Site,
+    artefact: SiteArtefact,
+    isRaw: boolean,
+  ): Promise<void> {
     const file = `/_site/artefacts/${artefact.id}/versions/${artefact.latestVersion}/file`
 
     if (
+      !isRaw &&
       artefact.mediaType === 'application/pdf' &&
       existsSync(join(this.config.pdfjsDir, 'web/viewer.html'))
     ) {

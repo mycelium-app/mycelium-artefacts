@@ -1,4 +1,5 @@
 import { ArtefactsService } from '@artefacts/server/artefacts/artefacts.service'
+import type { Agent } from '@artefacts/server/auth/actor'
 import { PagesService } from '@artefacts/server/pages/pages.service'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
@@ -78,21 +79,26 @@ const save = (id: string, base: number, content: string) =>
     .send(content)
     .expect(201)
 
-const captain = () => ({
-  kind: 'agent' as const,
-  ownerId: studio.sam.ownerId,
-  name: 'Release captain',
-  connectionId: crypto.randomUUID(),
-  reader: { kind: 'group' as const, id: harbour.work },
-  chatId: 'chat-1',
-})
+async function captain(): Promise<Agent> {
+  const web = { access: 'group', name: 'Web', groupId: harbour.work }
+  const { body } = await studio.sam.post('/api/connections', web).expect(201)
+
+  return {
+    kind: 'agent',
+    ownerId: studio.sam.ownerId,
+    name: 'Release captain',
+    connectionId: (body as { id: string }).id,
+    reader: { kind: 'group', id: harbour.work },
+    chatId: 'chat-1',
+  }
+}
 
 async function suggest(id: string, content: string, note: string): Promise<void> {
   await studio.sam.put(`/api/access/artefact/${id}/group/${harbour.work}`, { level: 'suggest' }).expect(200)
   const { version } = await latest(id)
   await studio.app.app
     .get(ArtefactsService)
-    .save(captain(), id, Buffer.from(content), { base: version, note })
+    .save(await captain(), id, Buffer.from(content), { base: version, note })
 }
 
 it('saves the source of a Markdown document by itself, and shows it as text', async () => {
@@ -338,7 +344,7 @@ it('shows a change an agent suggests inside the page, and leaves it out when dec
   await page.getByRole('textbox', { name: 'Page text' }).waitFor()
   const { body } = await studio.sam.get(`/api/pages/${architecture}`).expect(200)
   const now = body as { body: string; version: number }
-  await studio.app.app.get(PagesService).write(captain(), architecture, {
+  await studio.app.app.get(PagesService).write(await captain(), architecture, {
     base: now.version,
     body: now.body.replace('16 seconds', '30 seconds'),
     reason: 'The last wait is longer now.',

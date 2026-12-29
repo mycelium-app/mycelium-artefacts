@@ -4,7 +4,7 @@ import { Inject, Injectable } from '@nestjs/common'
 
 import { AccessService } from '../access/access.service.js'
 import type { Target } from '../access/access.schemas.js'
-import { type Actor, groupOf, type Person } from '../auth/actor.js'
+import { type Actor, chatOf, groupOf, type Person } from '../auth/actor.js'
 import { CLOCK, type Clock } from '../common/clock.js'
 import { conflict, forbidden, notFound } from '../common/problem.js'
 import { EventsService } from '../events/events.service.js'
@@ -133,7 +133,12 @@ export class PagesService {
   }
 
   async write(actor: Actor, id: string, request: PageWrite): Promise<PageWritten> {
-    const level = await this.access.require(actor, target(id), 'suggest')
+    const mayPropose =
+      actor.kind === 'agent' &&
+      actor.isMycelium &&
+      (await this.found(actor.ownerId, id)).isInstructions &&
+      (await this.access.isUndecided(actor, target(id)))
+    const level = mayPropose ? 'suggest' : await this.access.require(actor, target(id), 'suggest')
     await this.writable(actor.ownerId, id)
 
     const base = await this.pages.findVersion(id, request.base)
@@ -235,6 +240,7 @@ export class PagesService {
       artefactId: null,
       pageId: id,
       groupId: groupOf(actor),
+      ...chatOf(actor),
       baseVersion: base,
       title: title ?? null,
       body,

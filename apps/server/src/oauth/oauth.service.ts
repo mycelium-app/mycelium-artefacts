@@ -9,7 +9,13 @@ import { CLOCK, type Clock } from '../common/clock.js'
 import { badRequest } from '../common/problem.js'
 import { CONFIG, type Config } from '../config/config.js'
 import { ConnectionsService } from '../connections/connections.service.js'
-import { AUTHORIZATION_CODE_SECONDS, MCP_PATH, WORKSPACES_CLIENT_ID } from '../constants.js'
+import {
+  AUTHORIZATION_CODE_SECONDS,
+  MCP_PATH,
+  MYCELIUM_CLIENT_ID,
+  MYCELIUM_RETURN_PATH,
+  WORKSPACES_CLIENT_ID,
+} from '../constants.js'
 import { GroupsService } from '../groups/groups.service.js'
 import { OauthRepository } from './oauth.repository.js'
 import type {
@@ -18,6 +24,7 @@ import type {
   AuthorizationDetails,
   Registration,
   TokenRequest,
+  Tokens,
 } from './oauth.schemas.js'
 
 const client = z.object({ name: z.string(), redirectUris: z.array(z.string()) })
@@ -43,8 +50,11 @@ function isRegistered(app: Client, address: string): boolean {
   )
 }
 
-function returnsTo(app: Client, { redirect_uri: address, device }: Authorization): string {
-  if (app.actsAs === 'agent') {
+function returnsTo(
+  app: Client,
+  { client_id: clientId, redirect_uri: address, device }: Authorization,
+): string {
+  if (app.actsAs === 'agent' || clientId === MYCELIUM_CLIENT_ID) {
     return new URL(address).host
   }
 
@@ -102,6 +112,7 @@ export class OauthService {
       await this.groups.get(person.ownerId, groupId)
     }
 
+    const isMycelium = request.client_id === MYCELIUM_CLIENT_ID
     const code = newToken()
     await this.codes.createCode({
       codeHash: hashToken(code),
@@ -110,6 +121,8 @@ export class OauthService {
       clientId: request.client_id,
       redirectUri: request.redirect_uri,
       codeChallenge: request.code_challenge,
+      network: isMycelium ? (request.network ?? null) : null,
+      publicKey: isMycelium ? (request.public_key ?? null) : null,
       expiresAt: new Date(this.clock.now().getTime() + AUTHORIZATION_CODE_SECONDS * 1000),
     })
     address.searchParams.set('code', code)
@@ -117,7 +130,7 @@ export class OauthService {
     return address.href
   }
 
-  async exchange(request: TokenRequest): Promise<string | undefined> {
+  async exchange(request: TokenRequest): Promise<Tokens | undefined> {
     const code = await this.codes.takeCode(hashToken(request.code), this.clock.now())
     const app = this.clientOf(request.client_id)
     const challenge = createHash('sha256').update(request.code_verifier).digest('base64url')
@@ -132,7 +145,20 @@ export class OauthService {
       return undefined
     }
 
-    return this.connections.signIn(code.ownerId, { groupId: code.groupId, name: app.name })
+    if (code.network && code.publicKey) {
+      const tokens = await this.connections.signInNetwork(code.ownerId, {
+        clientId: code.clientId,
+        name: app.name,
+        network: code.network,
+        publicKey: { kty: 'OKP', crv: 'Ed25519', x: code.publicKey },
+      })
+
+      return { access_token: tokens.person, network_token: tokens.network }
+    }
+
+    return {
+      access_token: await this.connections.signIn(code.ownerId, { groupId: code.groupId, name: app.name }),
+    }
   }
 
   private requested(request: Authorization): Client {
@@ -143,6 +169,12 @@ export class OauthService {
         'app_not_registered',
         'The app that sent you here is not registered with this address. Connect it again from the app.',
       )
+    }
+
+    const hasNetwork = request.network !== undefined && request.public_key !== undefined
+
+    if (request.client_id === MYCELIUM_CLIENT_ID && !hasNetwork) {
+      throw badRequest('network_required', 'Mycelium did not send its network ID and public key.')
     }
 
     if (
@@ -161,6 +193,16 @@ export class OauthService {
   private clientOf(clientId: string): Client | undefined {
     if (clientId === WORKSPACES_CLIENT_ID) {
       return WORKSPACES
+    }
+
+    if (clientId === MYCELIUM_CLIENT_ID) {
+      return this.config.myceliumUrl
+        ? {
+            name: 'Mycelium',
+            redirectUris: [`${this.config.myceliumUrl}${MYCELIUM_RETURN_PATH}`],
+            actsAs: 'person',
+          }
+        : undefined
     }
 
     const { data } = client.safeParse(unseal(this.config.sessionSecret, 'oauth-client', clientId))

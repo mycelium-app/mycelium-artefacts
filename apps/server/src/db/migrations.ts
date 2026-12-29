@@ -343,10 +343,31 @@ create function collection_level(collection uuid, reader uuid) returns access_le
 $$;
 `
 
+const mycelium = `
+alter table connections
+  add column client_id text,
+  add column part_of uuid references connections (id) on delete cascade;
+create unique index connections_client on connections (owner_id, client_id, network) where part_of is null;
+
+alter table authorization_codes
+  add column network text,
+  add column public_key text;
+
+alter table suggestions
+  add column connection_id uuid references connections (id) on delete set null,
+  add column chat_id text;
+create index suggestions_connection on suggestions (connection_id, decided_at);
+`
+
 export const migrations: Record<string, Migration> = {
   '0001_initial': {
     async up(db: Kysely<unknown>) {
       await sql.raw(initial).execute(db)
+    },
+  },
+  '0002_mycelium': {
+    async up(db: Kysely<unknown>) {
+      await sql.raw(mycelium).execute(db)
     },
   },
 }

@@ -15,19 +15,19 @@ Public links run scripts that agents wrote. Keep them on a domain that shares no
 
 ## Settings
 
-| Variable                        | Needed | Value                                                                              |
-| ------------------------------- | ------ | ---------------------------------------------------------------------------------- |
-| `ORIGIN`                        | yes    | `https://artefacts.example.com`                                                    |
-| `PAGES_DOMAIN`                  | yes    | `pages.example.com`                                                                |
-| `DATABASE_URL`                  | yes    | Postgres 18. The user owns the database                                            |
-| `SESSION_SECRET`                | yes    | A random value of at least 32 characters                                           |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID` | yes    | The identity provider and this app's client                                        |
-| `OIDC_CLIENT_SECRET`            | no     | Only for a confidential client. PKCE is used either way                            |
-| `BROWSER_URL`                   | no     | The browser below, such as `http://browser:9222`. Without it there are no previews |
-| `PROMETHEUS_URL`                | no     | Where dashboards read their figures. Without it they show none                     |
-| `MYCELIUM_URL`                  | no     | The Mycelium to import from. Without it the import is not offered                  |
-| `SKIP_MIGRATIONS`               | no     | `true` starts without changing the database. The default changes it at start       |
-| `PORT`                          | no     | 3000                                                                               |
+| Variable                        | Needed | Value                                                                                            |
+| ------------------------------- | ------ | ------------------------------------------------------------------------------------------------ |
+| `ORIGIN`                        | yes    | `https://artefacts.example.com`                                                                  |
+| `PAGES_DOMAIN`                  | yes    | `pages.example.com`                                                                              |
+| `DATABASE_URL`                  | yes    | Postgres 18. The user owns the database                                                          |
+| `SESSION_SECRET`                | yes    | A random value of at least 32 characters                                                         |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID` | yes    | The identity provider, exactly as it names itself (keep a trailing slash), and this app's client |
+| `OIDC_CLIENT_SECRET`            | no     | Only for a confidential client. PKCE is used either way                                          |
+| `BROWSER_URL`                   | no     | The browser below, such as `http://browser:9222`. Without it there are no previews               |
+| `PROMETHEUS_URL`                | no     | Where dashboards read their figures. Without it they show none                                   |
+| `MYCELIUM_URL`                  | no     | The Mycelium to import from and to connect. Without it neither works                             |
+| `SKIP_MIGRATIONS`               | no     | `true` starts without changing the database. The default changes it at start                     |
+| `PORT`                          | no     | 3000                                                                                             |
 
 The client at the identity provider has the redirect address `https://artefacts.example.com/api/auth/callback` and the scopes `openid profile`. Everyone whom the provider lets in gets an account of their own, so allow only the people who may use Artefacts.
 
@@ -67,8 +67,13 @@ volumes:
 
 ## Moving over from Mycelium
 
-1. Mycelium needs what [mycelium-export.md](mycelium-export.md) describes.
-2. Set `PAGES_DOMAIN` to the domain that Mycelium's public links use now, and `MYCELIUM_URL` to Mycelium. The domain still leads to Mycelium.
-3. Each person signs in to Artefacts and imports in Settings. Compare the counts and look at "Not imported".
-4. Point the wildcard address at Artefacts. Links that people shared then open here. Until this step they open Mycelium's copies, which are read-only.
-5. To go back, point the address at Mycelium again and lift its read-only switch. Changes made in Artefacts since then stay there only.
+Mycelium does the move itself, in Settings, Mycelium Next Migration. It connects to Artefacts, imports everything and then uses Artefacts for its agents.
+
+Set two things on the Artefacts server first:
+
+- `MYCELIUM_URL`: the address people open Mycelium at, such as `https://mycelium.example.com`. Only that Mycelium can connect.
+- `PAGES_DOMAIN`: the domain of Mycelium's public links. It keeps leading to Mycelium, which passes each request on to Artefacts once it uses Artefacts, see [app-api.md](app-api.md#public-pages-that-mycelium-passes-on). No DNS change is needed.
+
+Links that people shared then open the same thing in Artefacts, at the same address. Until Mycelium passes requests on, public links made in Artefacts do not open. The wildcard address can lead straight to Artefacts later.
+
+Going back is in the same place in Mycelium. Changes made in Artefacts stay there.

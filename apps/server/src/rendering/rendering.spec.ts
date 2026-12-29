@@ -121,4 +121,6 @@ it('shows an artboard by itself, without scripts reaching the app', async () => 
   expect(artboard.headers['content-security-policy']).toMatch(/^sandbox allow-scripts;/)
   expect(outline.body.pages[0].items[0]).not.toHaveProperty('html')
   await sam.get(`/api/artefacts/${id}/versions/1/artboards/a1/image`).expect(503)
+  const latest = await sam.get(`/api/artefacts/${id}/versions/latest/artboards/a1/image`).expect(302)
+  expect(latest.headers['location']).toBe(`/api/artefacts/${id}/versions/1/artboards/a1/image`)
 })

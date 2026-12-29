@@ -5,9 +5,11 @@ import { hashToken, newToken } from '../auth/tokens.js'
 import { CLOCK, type Clock } from '../common/clock.js'
 import { forbidden, notFound, Problem } from '../common/problem.js'
 import { CONFIG, type Config } from '../config/config.js'
-import { CONNECTION_TOKEN_PREFIX, MCP_PATH } from '../constants.js'
+import { CONNECTION_TOKEN_PREFIX, MCP_PATH, MYCELIUM_CLIENT_ID } from '../constants.js'
 import { EventsService } from '../events/events.service.js'
 import { GroupsService } from '../groups/groups.service.js'
+import { MyceliumGroups } from '../imports/mycelium-groups.service.js'
+import { InstructionsService } from '../instructions/instructions.service.js'
 import { type ConnectionRow, ConnectionsRepository } from './connections.repository.js'
 import { type AppGroups, type Connection, type NewConnection, publicKey } from './connections.schemas.js'
 import { verifyCall } from './signed-call.js'
@@ -18,7 +20,7 @@ type PersonConnection = { access: 'person'; name: string }
 
 export type ToolCall = { tool: string; args: unknown; signature: string | undefined }
 
-export type Follower = { ownerId: string; connectionId: string }
+export type Follower = { ownerId: string; connectionId: string; hasAssistants: boolean }
 
 @Injectable()
 export class ConnectionsService {
@@ -27,6 +29,8 @@ export class ConnectionsService {
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(ConnectionsRepository) private readonly connections: ConnectionsRepository,
     @Inject(GroupsService) private readonly groups: GroupsService,
+    @Inject(MyceliumGroups) private readonly myceliumGroups: MyceliumGroups,
+    @Inject(InstructionsService) private readonly instructions: InstructionsService,
     @Inject(EventsService) private readonly events: EventsService,
   ) {}
 
@@ -83,6 +87,28 @@ export class ConnectionsService {
     return created.token ?? ''
   }
 
+  async signInNetwork(
+    ownerId: string,
+    app: { clientId: string; name: string; network: string; publicKey: object },
+  ): Promise<{ person: string; network: string }> {
+    const tokens = {
+      person: `${CONNECTION_TOKEN_PREFIX}${newToken()}`,
+      network: `${CONNECTION_TOKEN_PREFIX}${newToken()}`,
+    }
+    const connection = {
+      ...app,
+      ownerId,
+      actsAs: 'agent' as const,
+      tokenHash: hashToken(tokens.network),
+      publicKey: JSON.stringify(app.publicKey),
+    }
+
+    await this.connections.saveNetwork(connection, hashToken(tokens.person))
+    this.events.announce(ownerId, { type: 'connections' })
+
+    return tokens
+  }
+
   async waitingGroup(ownerId: string): Promise<string | null> {
     const waiting = await this.connections.findWaiting(ownerId)
 
@@ -103,14 +129,28 @@ export class ConnectionsService {
     this.events.announce(ownerId, { type: 'connections' })
   }
 
-  async replaceGroups(token: string, { groups }: AppGroups): Promise<Connection> {
+  async replaceGroups(token: string, { groups, assistants }: AppGroups): Promise<Connection> {
     const connection = await this.authenticate(token)
 
     if (!connection.publicKey) {
       throw forbidden('one_group', 'This connection is for one group, so it has no groups to match.')
     }
 
-    await this.connections.replaceGroups(connection.id, groups)
+    const { id, ownerId, clientId } = connection
+    const isMycelium = clientId === MYCELIUM_CLIENT_ID
+    const known = new Set((await this.connections.listGroups(id)).map((group) => group.externalId))
+    const added = isMycelium ? groups.filter((group) => !known.has(group.id)) : []
+    const places = await this.myceliumGroups.place(ownerId, added)
+
+    await this.connections.replaceGroups(
+      id,
+      groups.map((group) => ({ ...group, groupId: places.get(group.id) ?? null })),
+    )
+
+    if (isMycelium) {
+      await this.instructions.addAssistants(ownerId, assistants)
+    }
+
     this.events.announce(connection.ownerId, { type: 'connections' })
 
     return this.described(connection)
@@ -162,7 +202,17 @@ export class ConnectionsService {
       throw forbidden('one_group', 'This connection is for one group, so it cannot follow the instructions.')
     }
 
-    return { ownerId: connection.ownerId, connectionId: connection.id }
+    return {
+      ownerId: connection.ownerId,
+      connectionId: connection.id,
+      hasAssistants: connection.clientId === MYCELIUM_CLIENT_ID,
+    }
+  }
+
+  async isMycelium(token: string): Promise<boolean> {
+    const connection = await this.connections.use(hashToken(token), this.clock.now())
+
+    return connection?.clientId === MYCELIUM_CLIENT_ID && connection.actsAs === 'agent'
   }
 
   async personOf(token: string): Promise<Person> {
@@ -239,7 +289,13 @@ export class ConnectionsService {
           }),
         }
 
-    return { ...base, name: signed.agent, reader, chatId: signed.chat }
+    return {
+      ...base,
+      name: signed.agent,
+      reader,
+      chatId: signed.chat,
+      isMycelium: connection.clientId === MYCELIUM_CLIENT_ID,
+    }
   }
 
   private async described(row: ConnectionRow): Promise<Connection> {

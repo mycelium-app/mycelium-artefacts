@@ -6,7 +6,7 @@ All addresses are under `<Mycelium>/api/v1`. JSON fields are in snake case and t
 
 ## Permission
 
-The import uses Mycelium's existing device sign-in with a new kind, `export`.
+Mycelium can start the import itself and hand over a token with the scope below, see [app-api.md](app-api.md#importing-from-mycelium). An import that a person starts in Artefacts uses Mycelium's device sign-in with the kind `export`.
 
 1. Artefacts sends `POST /device` with `{"kind": "export", "label": "Artefacts", "hostname": "<host of Artefacts>", "os": "", "arch": ""}`. The answer is the usual one: `device_code`, `verification_uri_complete`, `interval` and the rest.
 2. The person opens `verification_uri_complete` and approves. The page says that the app at that host can read all artefacts, knowledge pages and instructions, and can make them read-only in Mycelium. It names nothing else.
@@ -111,10 +111,10 @@ Memories, access requests that wait and changes that wait for approval are left 
 
 ## What happens in an import
 
-1. Artefacts reads everything and downloads the contents, while Mycelium works as usual. The person sees the counts and what cannot be imported.
-2. The person presses Import. Artefacts turns read-only on, reads everything again, downloads what is new and saves it.
-3. If anything fails on the way, Artefacts turns read-only off, and the person can try again.
+1. When a person starts it in Artefacts, Artefacts first reads everything and downloads the contents, while Mycelium works as usual. The person sees the counts and what cannot be imported, and presses Import.
+2. Artefacts turns read-only on, reads everything, downloads what it does not have and saves it.
+3. If it fails or is cancelled on the way, Artefacts turns read-only off, and the person can try again.
 
-IDs, versions, authors, dates, comments, page data and addresses are kept. Groups are matched by name, and missing ones are created. Previews are drawn again. Instructions and the Swarm collection stay read-only here until Runtime follows them, see [instructions.md](instructions.md). Importing again adds what is new and brings changes over. It never replaces something that was changed or deleted here: it lists it instead.
+IDs, versions, authors, dates, comments, page data and addresses are kept. Groups are matched by name, and missing ones are created. Previews are drawn again. Instructions and the Swarm collection stay read-only here until Mycelium or Runtime follows them, see [instructions.md](instructions.md). Importing again adds what is new and brings changes over. It never replaces something that was changed or deleted here: it lists it instead.
 
-A chat keeps its access when its app later signs calls with the same chat ID that Mycelium used, see [signed-calls.md](signed-calls.md). If Runtime gives imported chats new IDs, that access stays unused.
+A chat keeps its access when its app later signs calls with the same chat ID that Mycelium used, see [signed-calls.md](signed-calls.md). Importing again later leaves that access as it is. If Runtime gives imported chats new IDs, that access stays unused.

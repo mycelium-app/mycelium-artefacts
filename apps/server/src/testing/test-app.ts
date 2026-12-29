@@ -16,7 +16,7 @@ import type { Person } from '../auth/actor.js'
 import { AuthService } from '../auth/auth.service.js'
 import { PeopleRepository } from '../auth/people.repository.js'
 import { BootService } from '../boot/boot.service.js'
-import { CLOCK, type Clock } from '../common/clock.js'
+import { CLOCK, type Clock, systemClock } from '../common/clock.js'
 import { CONFIG, loadConfig } from '../config/config.js'
 import { SESSION_COOKIE } from '../constants.js'
 import { DB, type Db } from '../db/database.js'
@@ -58,7 +58,10 @@ export type TestApp = {
   close(): Promise<void>
 }
 
-export async function createTestApp(env: Record<string, string> = {}): Promise<TestApp> {
+export async function createTestApp(
+  env: Record<string, string> = {},
+  { hasRealClock = false }: { hasRealClock?: boolean } = {},
+): Promise<TestApp> {
   const [database, issuer, dataDir] = await Promise.all([
     createTestDatabase(),
     TestIssuer.start(),
@@ -79,7 +82,7 @@ export async function createTestApp(env: Record<string, string> = {}): Promise<T
     .overrideProvider(CONFIG)
     .useValue(config)
     .overrideProvider(CLOCK)
-    .useValue(clock)
+    .useValue(hasRealClock ? systemClock : clock)
     .compile()
   const app = module.createNestApplication<NestExpressApplication>({ logger: ['error', 'fatal'] })
   setUp(app)
@@ -109,7 +112,7 @@ export async function createTestApp(env: Record<string, string> = {}): Promise<T
       const ownerId = await app.get(PeopleRepository).save({ issuer: issuer.url, subject: name, name })
       const cookie = `${SESSION_COOKIE}=${await app.get(AuthService).createSession(ownerId)}`
       const send = (method: 'get' | 'post' | 'put' | 'patch' | 'delete') => (path: string, body?: object) => {
-        const test = request(server)[method](path).set('Cookie', cookie).set('Origin', ORIGIN)
+        const test = request(server)[method](path).set('Cookie', cookie).set('Origin', config.origin)
 
         return body ? test.send(body) : test
       }

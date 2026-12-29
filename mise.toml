@@ -14,3 +14,7 @@ run = ["pnpm typecheck", "pnpm lint", "pnpm format:check"]
 
 [tasks.test]
 run = "pnpm test"
+
+[tasks.test-server]
+quiet = true
+run = "exec node tools/test-server.mjs"

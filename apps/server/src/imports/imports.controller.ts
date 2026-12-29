@@ -1,8 +1,19 @@
-import { Controller, Delete, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Res } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Res,
+} from '@nestjs/common'
 import type { Response } from 'express'
 
 import { CurrentPerson, type Person } from '../auth/actor.js'
-import type { ImportStatus } from './imports.schemas.js'
+import { type ImportStatus, type TokenImport, tokenImport } from './imports.schemas.js'
 import { ImportsService } from './imports.service.js'
 
 @Controller('api/import')
@@ -19,6 +30,15 @@ export class ImportsController {
   @HttpCode(202)
   start(@CurrentPerson() person: Person): ImportStatus {
     return this.imports.start(person)
+  }
+
+  @Post('mycelium')
+  @HttpCode(202)
+  startWith(
+    @CurrentPerson() person: Person,
+    @Body({ schema: tokenImport }) { token }: TokenImport,
+  ): ImportStatus {
+    return this.imports.startWith(person, token)
   }
 
   @Get()
@@ -46,7 +66,7 @@ export class ImportsController {
 
   @Delete()
   @HttpCode(204)
-  stop(@CurrentPerson() person: Person): void {
-    this.imports.stop(person)
+  stop(@CurrentPerson() person: Person): Promise<void> {
+    return this.imports.stop(person)
   }
 }

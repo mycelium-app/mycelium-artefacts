@@ -57,6 +57,8 @@ export type Database = {
     network: string | null
     publicKey: Json | null
     waitsForSignIn: Generated<boolean>
+    clientId: string | null
+    partOf: string | null
     createdAt: Created
     lastUsedAt: Date | null
   }
@@ -68,6 +70,8 @@ export type Database = {
     clientId: string
     redirectUri: string
     codeChallenge: string
+    network: string | null
+    publicKey: string | null
     expiresAt: Date
   }
   chats: { id: Generated<string>; ownerId: string; network: string; externalId: string; name: string }
@@ -163,6 +167,8 @@ export type Database = {
       body: string | null
       sha256: string | null
       reason: string
+      connectionId: string | null
+      chatId: string | null
       state: Generated<RequestState>
       createdAt: Created
       decidedAt: Date | null

@@ -150,14 +150,23 @@ export class AccessRepository {
     })
   }
 
-  async keepOwnAccess(source: Source, target: Target & { kind: 'artefact' | 'page' }): Promise<void> {
+  async keepOwnAccess(
+    source: Source,
+    target: Target & { kind: 'artefact' | 'page' },
+    highest: Level = 'edit',
+  ): Promise<void> {
     await this.db
       .insertInto('grants')
       .columns([COLUMN[target.kind], 'groupId', 'chatId', 'level'])
       .expression(
         this.db
           .selectFrom('grants')
-          .select([sql<string>`${target.id}::uuid`.as('target'), 'groupId', 'chatId', 'level'])
+          .select([
+            sql<string>`${target.id}::uuid`.as('target'),
+            'groupId',
+            'chatId',
+            sql<Level>`least(level, ${highest}::access_level)`.as('level'),
+          ])
           .where(COLUMN[source.holder.kind], '=', source.holder.id),
       )
       .execute()

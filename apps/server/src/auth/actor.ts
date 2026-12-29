@@ -14,12 +14,19 @@ export type Agent = {
   connectionId: string
   reader: Reader | null
   chatId: string | null
+  isMycelium?: boolean
 }
 
 export type Actor = Person | Agent
 
 export function groupOf(actor: Actor): string | null {
   return actor.kind === 'agent' && actor.reader?.kind === 'group' ? actor.reader.id : null
+}
+
+export function chatOf(actor: Actor): { connectionId: string | null; chatId: string | null } {
+  const { connectionId = null, chatId = null } = actor.kind === 'agent' ? actor : {}
+
+  return { connectionId, chatId }
 }
 
 export type RequestWithPerson = Request & { person?: Person }

@@ -1,5 +1,6 @@
+import { Logger } from '@nestjs/common'
 import request from 'supertest'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 
 import { createTestApp, ORIGIN, type TestApp } from '../testing/test-app.js'
 
@@ -27,6 +28,36 @@ it('signs a person in and returns them to the page they asked for', async () => 
 
   expect(done.headers['location']).toBe('/pages/releasing')
   await agent.get('/api/auth/me').expect(200, { name: 'Sam' })
+})
+
+it('logs why the provider cannot be used', async () => {
+  const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+  const misnamed = await createTestApp({ OIDC_ISSUER: `${test.issuer.url}missing/` })
+
+  try {
+    const refused = await request(misnamed.server).get('/api/auth/sign-in').expect(503)
+
+    expect(refused.body.code).toBe('provider_unreachable')
+    expect(log.mock.calls.flat().join(' ')).toMatch(/\/missing\/.*unexpected HTTP response status code/s)
+  } finally {
+    log.mockRestore()
+    await misnamed.close()
+  }
+})
+
+it('logs why the provider refused a sign-in, without the code', async () => {
+  const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+  const { agent, callback } = await followProvider('/')
+
+  try {
+    await agent.get(callback.replace(/code=[^&]+/, 'code=used-before')).expect(400)
+
+    const logged = log.mock.calls.flat().join(' ')
+    expect(logged).toContain('The identity provider refused a sign-in: ')
+    expect(logged).not.toContain('used-before')
+  } finally {
+    log.mockRestore()
+  }
 })
 
 it('never returns a person to another site after signing in', async () => {

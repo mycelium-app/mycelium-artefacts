@@ -25,9 +25,11 @@ export class TestIssuer {
     const server = createServer(app)
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
 
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/application/artefacts/`
     const issuer = new TestIssuer(server, privateKey, jwk, url)
-    issuer.route(app)
+    const router = express.Router()
+    issuer.route(router)
+    app.use(new URL(url).pathname, router)
 
     return issuer
   }
@@ -41,22 +43,22 @@ export class TestIssuer {
     await new Promise<void>((resolve) => this.server.close(() => resolve()))
   }
 
-  private route(app: express.Express): void {
-    app.get('/.well-known/openid-configuration', (_, response) => {
+  private route(router: express.Router): void {
+    router.get('/.well-known/openid-configuration', (_, response) => {
       response.json({
         issuer: this.url,
-        authorization_endpoint: `${this.url}/authorize`,
-        token_endpoint: `${this.url}/token`,
-        jwks_uri: `${this.url}/jwks`,
+        authorization_endpoint: `${this.url}authorize`,
+        token_endpoint: `${this.url}token`,
+        jwks_uri: `${this.url}jwks`,
         response_types_supported: ['code'],
         subject_types_supported: ['public'],
         id_token_signing_alg_values_supported: ['RS256'],
       })
     })
-    app.get('/jwks', (_, response) => {
+    router.get('/jwks', (_, response) => {
       response.json({ keys: [this.jwk] })
     })
-    app.get('/authorize', (request, response) => {
+    router.get('/authorize', (request, response) => {
       const code = randomUUID()
       const target = new URL(String(request.query['redirect_uri']))
 
@@ -69,7 +71,7 @@ export class TestIssuer {
       target.searchParams.set('state', String(request.query['state']))
       response.redirect(target.href)
     })
-    app.post('/token', express.urlencoded({ extended: false }), async (request, response) => {
+    router.post('/token', express.urlencoded({ extended: false }), async (request, response) => {
       const grant = this.grants.get(String(request.body.code))
       const challenge = createHash('sha256').update(String(request.body.code_verifier)).digest('base64url')
 

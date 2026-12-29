@@ -17,7 +17,7 @@ const environment = z.object({
     .regex(/^[a-z0-9.-]+(:\d+)?$/i)
     .transform((value) => value.toLowerCase()),
   SESSION_SECRET: z.string().min(32),
-  OIDC_ISSUER: address,
+  OIDC_ISSUER: z.url(),
   OIDC_CLIENT_ID: z.string().min(1),
   OIDC_CLIENT_SECRET: optionalText,
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),

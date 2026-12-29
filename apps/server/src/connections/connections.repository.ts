@@ -21,6 +21,7 @@ export class ConnectionsRepository {
       .selectFrom('connections')
       .selectAll()
       .where('ownerId', '=', ownerId)
+      .where('partOf', 'is', null)
       .orderBy('createdAt')
       .execute()
   }
@@ -34,6 +35,18 @@ export class ConnectionsRepository {
       .executeTakeFirst()
   }
 
+  findClient(ownerId: string, clientId: string): Promise<ConnectionRow | undefined> {
+    return this.db
+      .selectFrom('connections')
+      .selectAll()
+      .where('ownerId', '=', ownerId)
+      .where('clientId', '=', clientId)
+      .where('partOf', 'is', null)
+      .orderBy('createdAt', 'desc')
+      .limit(1)
+      .executeTakeFirst()
+  }
+
   findWaiting(ownerId: string, groupId?: string): Promise<ConnectionRow | undefined> {
     return this.db
       .selectFrom('connections')
@@ -44,6 +57,30 @@ export class ConnectionsRepository {
       .orderBy('createdAt', 'desc')
       .limit(1)
       .executeTakeFirst()
+  }
+
+  async saveNetwork(connection: Insertable<Database['connections']>, personTokenHash: string): Promise<void> {
+    const { ownerId, name, clientId, tokenHash, publicKey } = connection
+
+    await this.db.transaction().execute(async (transaction) => {
+      const { id } = await transaction
+        .insertInto('connections')
+        .values(connection)
+        .onConflict((existing) =>
+          existing
+            .columns(['ownerId', 'clientId', 'network'])
+            .where('partOf', 'is', null)
+            .doUpdateSet({ tokenHash, publicKey }),
+        )
+        .returning('id')
+        .executeTakeFirstOrThrow()
+
+      await transaction.deleteFrom('connections').where('partOf', '=', id).execute()
+      await transaction
+        .insertInto('connections')
+        .values({ ownerId, name, clientId, actsAs: 'person', tokenHash: personTokenHash, partOf: id })
+        .execute()
+    })
   }
 
   async signIn(id: string, tokenHash: string): Promise<boolean> {
@@ -79,7 +116,10 @@ export class ConnectionsRepository {
     return deleted.numDeletedRows > 0n
   }
 
-  async replaceGroups(connectionId: string, groups: { id: string; name: string }[]): Promise<void> {
+  async replaceGroups(
+    connectionId: string,
+    groups: { id: string; name: string; groupId: string | null }[],
+  ): Promise<void> {
     await this.db.transaction().execute(async (transaction) => {
       const kept = groups.map((group) => group.id)
 
@@ -92,7 +132,14 @@ export class ConnectionsRepository {
       if (groups.length > 0) {
         await transaction
           .insertInto('connectionGroups')
-          .values(groups.map((group) => ({ connectionId, externalId: group.id, externalName: group.name })))
+          .values(
+            groups.map(({ id, name, groupId }) => ({
+              connectionId,
+              externalId: id,
+              externalName: name,
+              groupId,
+            })),
+          )
           .onConflict((existing) =>
             existing
               .columns(['connectionId', 'externalId'])

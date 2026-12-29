@@ -5,6 +5,7 @@ import { ALL_GROUPS_LAYER, GROUP_LAYER } from '../constants.js'
 import { DB, type Db } from '../db/database.js'
 
 export type StoredInstructions = {
+  id: string
   title: string
   text: string
   layer: string
@@ -15,7 +16,7 @@ export type StoredInstructions = {
 export type MissingPages = {
   collectionId: string
   ownerName: string
-  pages: { layer: string; title: string }[]
+  pages: { layer: string; title: string; text?: string }[]
 }
 
 @Injectable()
@@ -50,10 +51,26 @@ export class InstructionsRepository {
     })
   }
 
+  async missingAssistants(ownerId: string, wanted: MissingPages['pages']): Promise<MissingPages> {
+    const { name: ownerName } = await this.db
+      .selectFrom('users')
+      .select('name')
+      .where('id', '=', ownerId)
+      .executeTakeFirstOrThrow()
+    const stored = await this.list(ownerId)
+    const layers = new Set(stored.map((page) => page.layer))
+
+    return {
+      collectionId: await this.collection(ownerId),
+      ownerName,
+      pages: wanted.filter((page) => !layers.has(page.layer)),
+    }
+  }
+
   list(ownerId: string): Promise<StoredInstructions[]> {
     return this.db
       .selectFrom('pages')
-      .select(['title', 'body as text', 'layer', 'version', 'editedAt'])
+      .select(['id', 'title', 'body as text', 'layer', 'version', 'editedAt'])
       .where('ownerId', '=', ownerId)
       .where('layer', 'is not', null)
       .orderBy('position')

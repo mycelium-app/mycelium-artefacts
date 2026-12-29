@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { networkId, publicKey } from '../connections/connections.schemas.js'
+
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 function isAllowed(address: string): boolean {
@@ -34,6 +36,8 @@ export const authorization = z.object({
   state: z.string().max(4000).optional(),
   resource: z.string().optional(),
   device: z.string().trim().max(60).optional(),
+  network: networkId.optional(),
+  public_key: publicKey.shape.x.optional(),
 })
 export const authorizationAnswer = z.object({
   request: authorization,
@@ -53,6 +57,8 @@ export type Registration = z.infer<typeof registration>
 export type Authorization = z.infer<typeof authorization>
 export type AuthorizationAnswer = z.infer<typeof authorizationAnswer>
 export type TokenRequest = z.infer<typeof tokenRequest>
+
+export type Tokens = { access_token: string; network_token?: string }
 
 export type AuthorizationDetails = {
   appName: string

@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 
+import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ArtefactsService } from '../artefacts/artefacts.service.js'
 import { ConnectionsService } from '../connections/connections.service.js'
 import { NETWORK, PUBLIC_KEY, signCall } from '../testing/signing.js'
 import { createTestApp, type TestApp, type TestPerson } from '../testing/test-app.js'
-import { TestMycelium } from '../testing/test-mycelium.js'
+import { TestMycelium, TOKEN } from '../testing/test-mycelium.js'
 import type { ImportStatus } from './imports.schemas.js'
 
 const WORK = 'work'
@@ -82,6 +83,8 @@ it('waits for the person to allow it in Mycelium, then counts what is there', as
 
   expect(body).toMatchObject({ state: 'waiting', signInUrl: `${mycelium.url}/approve?code=BCDF-GHJK` })
   await sam.post('/api/import').expect(409)
+  await vi.waitFor(() => expect(mycelium.refusals).toBeGreaterThan(1))
+  expect(await status()).toMatchObject({ state: 'waiting', error: null })
   mycelium.isAllowed = true
   await reaches('ready')
   expect(await status()).toMatchObject({
@@ -356,11 +359,148 @@ it('lets Mycelium be changed again when the import fails, and can be tried again
   expect(await listed('/api/artefacts')).toHaveLength(2)
 })
 
+describe('an import that Mycelium starts', () => {
+  const start = () => sam.post('/api/import/mycelium', { token: TOKEN })
+
+  it('needs no second sign-in, and counts each kind', async () => {
+    const page = { layer: null, position: 0 }
+    mycelium.exported.collections.push({
+      id: 'instructions',
+      name: 'Instructions',
+      builtin: 'instructions',
+      position: 1,
+      access: [],
+    })
+    mycelium.page(GUIDE, 'Releasing', 'Tag it.', page)
+    mycelium.page('instructions', 'All groups', 'Be brief.', { layer: 'all_groups' })
+    mycelium.artefact('markdown', 'Tide table', ['# Tides'], { public: true })
+    mycelium.artefact('drawing', 'Old sketch', ['{"elements":'])
+
+    expect((await start().expect(202)).body).toMatchObject({ state: 'importing', signInUrl: null })
+    await reaches('done')
+
+    expect(await status()).toMatchObject({
+      error: null,
+      kinds: {
+        artefacts: { total: 2, done: 2, problems: [{ title: 'Old sketch', reason: 'The file is damaged' }] },
+        pages: { total: 1, done: 1, problems: [] },
+        instructions: { total: 1, done: 1, problems: [] },
+        publicLinks: { total: 1, done: 1, problems: [] },
+      },
+    })
+    expect(mycelium.freezes).toEqual([true])
+    expect(await listed('/api/artefacts')).toHaveLength(1)
+  })
+
+  it('brings the history of an assistant whose instructions are already here', async () => {
+    const { network } = await test.app.get(ConnectionsService).signInNetwork(sam.ownerId, {
+      clientId: 'mycelium',
+      name: 'Mycelium',
+      network: NETWORK,
+      publicKey: PUBLIC_KEY,
+    })
+    await request(test.server)
+      .put('/api/connected-app/groups')
+      .set('Authorization', `Bearer ${network}`)
+      .send({ groups: [], assistants: [{ id: 'a-tides', name: 'Tides', text: 'Watch the tide.' }] })
+      .expect(200)
+    mycelium.exported.collections.push({
+      id: 'instructions',
+      name: 'Instructions',
+      builtin: 'instructions',
+      position: 1,
+      access: [],
+    })
+    const author = { kind: 'person', name: 'Sam' } as const
+    mycelium.page('instructions', 'Tides', 'Watch the tide.', {
+      layer: 'assistant:a-tides',
+      versions: [{ title: 'Tides', body: 'Watch.', author, created_at: '2026-11-02T09:00:00Z' }],
+    })
+
+    await start().expect(202)
+    await reaches('done')
+
+    expect((await status()).problems).toEqual([])
+    const pages = (await listed('/api/pages')).filter((page: { title: string }) => page.title === 'Tides')
+    expect(pages).toHaveLength(1)
+    expect(await listed(`/api/pages/${pages[0].id}/versions`)).toHaveLength(2)
+  })
+
+  it('stops when it is cancelled, and a later one carries on', async () => {
+    for (const title of ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight']) {
+      mycelium.artefact('markdown', title, [`# ${title}`])
+    }
+
+    let release = () => {}
+    mycelium.delay = new Promise((resolve) => (release = resolve))
+    await start().expect(202)
+    await vi.waitFor(async () => expect((await status()).kinds?.artefacts.total).toBe(8))
+    await start().expect(409)
+    const stopped = sam.delete('/api/import').expect(204)
+    const answered = stopped.then(() => mycelium.freezes)
+    await vi.waitFor(async () => expect((await status()).state).toBe('importing'))
+    setTimeout(release, 50)
+
+    expect(await answered).toEqual([true, false])
+    expect((await status()).state).toBe('signed_out')
+    expect((await listed('/api/artefacts')).length).toBeLessThan(8)
+
+    await start().expect(202)
+    await reaches('done')
+    expect((await status()).problems).toEqual([])
+    expect(await listed('/api/artefacts')).toHaveLength(8)
+  })
+
+  it('says why it failed, once Mycelium can be changed again', async () => {
+    await sam.post('/api/import/mycelium', { token: 'wrong' }).expect(202)
+
+    await vi.waitFor(async () =>
+      expect(await status()).toMatchObject({
+        state: 'signed_out',
+        error: 'Mycelium no longer allows this import. Start it again.',
+      }),
+    )
+  })
+
+  it('keeps the access of a chat that already called, when it is imported again', async () => {
+    mycelium.exported.chats = [{ id: 'chat-1', title: 'Plan the trip' }]
+    const trip = mycelium.artefact('markdown', 'Trip', ['Boat'], {
+      access: [{ chat_id: 'chat-1', level: 'edit' }],
+    })
+    const connections = test.app.get(ConnectionsService)
+    const { network: token } = await connections.signInNetwork(sam.ownerId, {
+      clientId: 'mycelium',
+      name: 'Mycelium',
+      network: NETWORK,
+      publicKey: PUBLIC_KEY,
+    })
+    const readable = async () => {
+      const call = { tool: 'read', args: {} }
+      const signature = await signCall({ ...call, now: test.clock.now(), group: null, chat: 'chat-1' })
+      const agent = await connections.agentOf(token, { ...call, signature })
+
+      return (await test.app.get(ArtefactsService).list(agent)).map(({ id }) => id)
+    }
+    await start().expect(202)
+    await reaches('done')
+    expect(await readable()).toEqual([trip.id])
+
+    const boats = mycelium.artefact('markdown', 'Boats', ['Two'], {
+      access: [{ chat_id: 'chat-1', level: 'view' }],
+    })
+    await start().expect(202)
+    await reaches('done')
+
+    expect((await readable()).toSorted()).toEqual([trip.id, boats.id].toSorted())
+  })
+})
+
 it('is not offered when the server has no Mycelium', async () => {
   const other = await createTestApp()
   const alex = await other.person('Alex')
 
   expect((await alex.get('/api/settings').expect(200)).body.canImport).toBe(false)
   await alex.post('/api/import/sign-in').expect(409)
+  await alex.post('/api/import/mycelium', { token: TOKEN }).expect(409)
   await other.close()
 })

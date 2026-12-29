@@ -11,7 +11,7 @@ type Exported = z.input<typeof myceliumExport>
 type ExportedArtefact = Exported['artefacts'][number]
 type ExportedPage = Exported['pages'][number]
 
-const TOKEN = 'an-invented-export-token'
+export const TOKEN = 'an-invented-export-token'
 const SAM = { kind: 'person', name: 'Sam' } as const
 const AGENT = { kind: 'agent', name: 'Tidy the harbour' } as const
 
@@ -19,7 +19,9 @@ export class TestMycelium {
   readonly files = new Map<string, Buffer>()
   readonly freezes: boolean[] = []
   isAllowed = false
+  refusals = 0
   isFailing = false
+  delay: Promise<void> = Promise.resolve()
   exported: Exported = { groups: [], chats: [], collections: [], pages: [], artefacts: [] }
 
   private constructor(
@@ -121,20 +123,22 @@ export class TestMycelium {
       if (this.isAllowed) {
         response.json({ kind: 'export', id: randomUUID(), token: TOKEN })
       } else {
-        response.status(400).json({ code: 'authorization_pending', message: 'Waiting for you.' })
+        this.refusals += 1
+        response.status(400).json({ error: 'authorization_pending', message: 'Waiting for you.' })
       }
     })
     app.use('/api/v1/export', (request, response, next) => {
       if (request.headers.authorization === `Bearer ${TOKEN}`) {
         next()
       } else {
-        response.status(401).json({ code: 'sign_in_required' })
+        response.status(401).json({ error: 'unauthorised', message: 'Sign in to continue.' })
       }
     })
     app.get('/api/v1/export', (_, response) => {
       response.json(this.exported)
     })
-    app.get('/api/v1/export/files/:sha256', (request, response) => {
+    app.get('/api/v1/export/files/:sha256', async (request, response) => {
+      await this.delay
       const content = this.files.get(request.params.sha256)
 
       if (this.isFailing) {
@@ -142,7 +146,7 @@ export class TestMycelium {
       } else if (content) {
         response.type('application/octet-stream').send(content)
       } else {
-        response.status(404).json({ code: 'not_found' })
+        response.status(404).json({ error: 'not_found', message: 'That file was not found.' })
       }
     })
     app.put('/api/v1/export/read-only', (request, response) => {

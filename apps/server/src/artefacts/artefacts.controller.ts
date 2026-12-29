@@ -109,6 +109,19 @@ export class ArtefactsController {
     return this.artefacts.versions(person, id)
   }
 
+  @Get(':id/versions/latest/*path')
+  async latest(
+    @CurrentPerson() actor: Person,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: Request,
+    @Res() response: Response,
+  ): Promise<void> {
+    const { latestVersion } = await this.artefacts.get(actor, id)
+    response
+      .set('Cache-Control', 'no-store')
+      .redirect(request.originalUrl.replace('/versions/latest/', `/versions/${latestVersion}/`))
+  }
+
   @Get(':id/versions/:version/*path')
   view(
     @CurrentPerson() actor: Person,

@@ -73,7 +73,16 @@ A connection made for one fixed group does not sign: every call gets that group.
 
    The list replaces the previous one. IDs must never be reused for another group. A changed name keeps its match, and a group left out loses it. The app sends the list again whenever a group is added, renamed or removed.
 
-3. A person matches each group once. Names are never matched on their own. Calls from a group without a match are refused with `group_not_matched`.
+3. A person matches each group once. Names are never matched on their own, except for Mycelium, below. Calls from a group without a match are refused with `group_not_matched`.
 4. Each call to `/mcp` carries the token as well as the signature. The token alone can list tools and call none.
+
+Mycelium connects through its own sign-in instead, see [app-api.md](app-api.md#mycelium). A group that it sends for the first time is matched at once: to the group that was imported from it, else to one with the same name, else to a new one. A person can change the match, and it stays. Mycelium can send its assistants in the same request, and each new one gets a page for its instructions. The page starts with `text`, Markdown of up to 1,000,000 characters, or empty without it. `text` is ignored once the page exists. The whole request can be 30 MB:
+
+```json
+{
+  "groups": [{ "id": "g-work", "name": "Work" }],
+  "assistants": [{ "id": "a-tides", "name": "Tides", "text": "Watch the tide." }]
+}
+```
 
 A chat in No Group is known by its `chat` ID, so access that a person gives it belongs to that chat alone. A person can remove the connection at any time. Its calls are refused from then on.

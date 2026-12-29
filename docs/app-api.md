@@ -10,7 +10,7 @@ All addresses are on the origin of the Artefacts service. IDs are UUIDs and time
 
 The app sends `Authorization: Bearer <token>` with every request. The token belongs to a connection that acts as the person: it can do everything the person can, so keep it where agents cannot read it.
 
-Only the built-in client `workspaces` gets a connection that acts as the person. It signs in through the person's browser, with OAuth 2.1, an authorization code and PKCE. It has no secret and does not register.
+Only the built-in clients `workspaces` and `mycelium` get a connection that acts as the person. `mycelium` differs in what [Mycelium](#mycelium) describes. `workspaces` signs in through the person's browser, with OAuth 2.1, an authorization code and PKCE. It has no secret and does not register.
 
 1. Listen on a free port of the loopback address, at `http://127.0.0.1:<port>/callback` or `http://[::1]:<port>/callback`. Any other host or path is refused. `localhost` is refused too.
 2. Open `<origin>/oauth/authorize` in the person's browser with these parameters:
@@ -32,6 +32,16 @@ The token does not expire. The app is listed in Settings under Connected apps. W
 
 An app that registers itself always gets one group, whatever its name. A connection for one group or for all groups is for agents. It is refused here with 403 `agents_use_mcp`.
 
+### Mycelium
+
+The client `mycelium` signs in the same way, with these differences:
+
+- The only `redirect_uri` is `<MYCELIUM_URL>/api/v1/artefacts/callback`, where `MYCELIUM_URL` is the [setting](deploy.md) of the Artefacts server. Without that setting the client is refused.
+- `network` and `public_key` are needed too: the network ID, and the `x` of its Ed25519 key. See [signed-calls.md](signed-calls.md).
+- The answer to `POST /oauth/token` also has `network_token`, the token of a connection for all groups. It is for `/mcp`, `PUT /api/connected-app/groups` and `/api/live/instructions`. `access_token` acts as the person.
+
+Both are one entry in Connected apps, and disconnecting it ends both. Signing in again with the same `network` replaces both tokens and the key, and keeps the matched groups.
+
 ## Errors
 
 Every error is JSON: `{"code": "...", "message": "...", "errors": [{"field": "...", "message": "..."}]}`. `errors` is there only for wrong fields. `message` can be shown to the person.
@@ -45,16 +55,17 @@ Every error is JSON: `{"code": "...", "message": "...", "errors": [{"field": "..
 
 ## Artefacts
 
-| Request                                          | Answer                                        |
-| ------------------------------------------------ | --------------------------------------------- |
-| `GET /api/artefacts`                             | Every artefact of the person                  |
-| `GET /api/artefacts/:id`                         | One artefact                                  |
-| `GET /api/artefacts/:id/versions`                | Its versions                                  |
-| `GET /api/artefacts/:id/versions/:n/content`     | The content of version `n`, as it was saved   |
-| `GET /api/artefacts/:id/versions/:n/file`        | The same as a download, with a file name      |
-| `GET /api/artefacts/:id/versions/:n/thumbnail`   | A PNG, if the artefact has `hasThumbnail`     |
-| `POST /api/artefacts/:id/versions?base=:n&note=` | Saves the body as a new version on top of `n` |
-| `POST /api/artefacts/:id/versions/:n/restore`    | Saves version `n` again as the newest         |
+| Request                                                        | Answer                                           |
+| -------------------------------------------------------------- | ------------------------------------------------ |
+| `GET /api/artefacts`                                           | Every artefact of the person                     |
+| `GET /api/artefacts/:id`                                       | One artefact                                     |
+| `GET /api/artefacts/:id/versions`                              | Its versions                                     |
+| `GET /api/artefacts/:id/versions/:n/content`                   | The content of version `n`, as it was saved      |
+| `GET /api/artefacts/:id/versions/:n/file`                      | The same as a download, with a file name         |
+| `GET /api/artefacts/:id/versions/:n/thumbnail`                 | A PNG, if the artefact has `hasThumbnail`        |
+| `GET /api/artefacts/:id/versions/:n/artboards/:artboard/image` | A PNG of one artboard of a design, by ID or name |
+| `POST /api/artefacts/:id/versions?base=:n&note=`               | Saves the body as a new version on top of `n`    |
+| `POST /api/artefacts/:id/versions/:n/restore`                  | Saves version `n` again as the newest            |
 
 An artefact:
 
@@ -87,6 +98,8 @@ An artefact:
 - `kind` is one of `design`, `page`, `markdown`, `drawing`, `typst`, `doc`, `slides`, `dashboard`, `motion`, `design_system` and `file`.
 - `createdByKind` and `editedByKind` are `person` or `agent`.
 - A version has `version`, `mediaType`, `size`, `note`, `authorKind`, `authorName` and `createdAt`.
+- Every `GET` of a version also takes `latest` as `:n`, and answers 302 to the newest version.
+- A picture of an artboard is drawn when it is first asked for. The answer is 503 `no_browser` when the server has no browser.
 - Content has an `ETag`. A saved version never changes, so the app can keep it.
 - To save, send the bytes with `Content-Type: application/octet-stream`. The answer is `{"outcome": "saved", "artefact": {...}}`.
 
@@ -211,3 +224,47 @@ Messages sent while the app was not connected are not repeated. After each conne
 - `/content/pages/:id` is the same for a page: its title, its editor and, from 837 pixels wide, "On this page".
 
 A link to another page or artefact opens in the same view, and the address changes with it. The web view signs the person in itself, with the ordinary sign-in of the service. It does not use the token.
+
+## Importing from Mycelium
+
+`POST /api/import/mycelium` with `{"token": "<export token>"}` imports everything from the Mycelium at `MYCELIUM_URL`. The token is the one [mycelium-export.md](mycelium-export.md) describes. The answer is 202 with the status, 409 `import_running` while an import runs, or 409 `import_not_set_up` without `MYCELIUM_URL`.
+
+`GET /api/import` answers with the status:
+
+```json
+{
+  "state": "importing",
+  "signInUrl": null,
+  "counts": { "artefacts": 40, "pages": 12, "comments": 9, "publicLinks": 3 },
+  "kinds": {
+    "artefacts": {
+      "total": 40,
+      "done": 18,
+      "problems": [{ "title": "Old sketch", "reason": "The file is damaged" }]
+    },
+    "pages": { "total": 8, "done": 8, "problems": [] },
+    "instructions": { "total": 4, "done": 4, "problems": [] },
+    "publicLinks": { "total": 3, "done": 1, "problems": [] }
+  },
+  "problems": [],
+  "progress": { "done": 32, "total": 55 },
+  "error": null
+}
+```
+
+- `kinds` is `null` until Mycelium has been read. `done` counts everything that was handled, problems included. `pages` leaves out the instructions.
+- The import has finished when `state` is `done`. It has failed when `state` is `signed_out` and `error` says why. Artefacts then makes Mycelium's copies editable again.
+- The socket at `/api/live` sends `{"type": "import"}` when the status changes.
+- `DELETE /api/import` stops it. The answer is 204 once it has stopped and Mycelium's copies are editable again, or 503 `mycelium_read_only` when Mycelium could not be reached for that. What was saved stays, and a later import carries on. After `done` it only forgets the status, and Mycelium stays read-only.
+- The status is kept in memory. When Artefacts restarts during an import, `state` is `signed_out`, `error` is `null`, and Mycelium is still read-only.
+
+## Public pages that Mycelium passes on
+
+While the domain of the public pages leads to Mycelium, Mycelium sends each request for it to the origin of Artefacts, with the same method, path, query, headers and body, and two headers more:
+
+| Header                   | Value                                                        |
+| ------------------------ | ------------------------------------------------------------ |
+| `X-Artefacts-Host`       | The host that the visitor opened, at or under `PAGES_DOMAIN` |
+| `X-Artefacts-Connection` | The `network_token` from [signing in](#mycelium)             |
+
+Artefacts then answers as if the request had come to that host. With another host or token it answers 403. Mycelium passes the answer on as it is, redirects and cookies included, without waiting for the end: `/_site/changes` stays open. Public pages use no WebSockets, so an upgrade gets 404.

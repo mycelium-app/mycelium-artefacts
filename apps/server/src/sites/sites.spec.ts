@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { get, type IncomingMessage } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -20,7 +20,9 @@ let people = 0
 beforeAll(async () => {
   web = await mkdtemp(join(tmpdir(), 'artefacts-web-'))
   await writeFile(join(web, 'site.html'), '<!doctype html><title>Artefacts</title>')
-  test = await createTestApp({ WEB_DIR: web })
+  await mkdir(join(web, 'pdfjs/web'), { recursive: true })
+  await writeFile(join(web, 'pdfjs/web/viewer.html'), '<!doctype html><title>PDF</title>')
+  test = await createTestApp({ WEB_DIR: web, PDFJS_DIR: join(web, 'pdfjs') })
 })
 beforeEach(async () => {
   sam = await test.person(`sam-${(people += 1)}`)
@@ -35,6 +37,15 @@ const artefact = async (kind: string, content: string, more: object = {}): Promi
   (await sam.post('/api/artefacts', { kind, title: 'Login screens', content, ...more }).expect(201)).body.id
 const page = async (title: string, body = '', parentId: string | null = null): Promise<string> =>
   (await sam.post('/api/pages', { collectionId: harbour, parentId, title, body }).expect(201)).body.id
+
+const upload = async (type: string): Promise<string> =>
+  (
+    await sam
+      .post(`/api/artefacts/upload?title=Quote&mediaType=${encodeURIComponent(type)}`)
+      .type('application/octet-stream')
+      .send('content')
+      .expect(201)
+  ).body.id
 
 async function publish(kind: string, id: string, isPublic = true): Promise<string> {
   const saved = await sam.put(`/api/addresses/${kind}/${id}`, { isPublic }).expect(200)
@@ -226,20 +237,26 @@ describe('an artefact at its address', () => {
   })
 
   it('shows pictures in place and downloads other files', async () => {
-    const upload = async (type: string) =>
-      (
-        await sam
-          .post(`/api/artefacts/upload?title=Quote&mediaType=${encodeURIComponent(type)}`)
-          .type('application/octet-stream')
-          .send('content')
-          .expect(201)
-      ).body.id
-
     const picture = await visit(await publish('artefact', await upload('image/png'))).expect(200)
     const drawing = await visit(await publish('artefact', await upload('image/svg+xml'))).expect(200)
 
     expect(picture.headers['content-disposition']).toMatch(/^inline/)
     expect(drawing.headers['content-disposition']).toMatch(/^attachment/)
+  })
+
+  it('opens a PDF in the viewer, also from the addresses Mycelium gave it', async () => {
+    const host = await publish('artefact', await upload('application/pdf'))
+
+    const shown = await visit(host).expect(302)
+    expect(shown.headers['location']).toMatch(/^\/pdfjs\/web\/viewer\.html\?file=/)
+    await visit(host, String(shown.headers['location'])).expect(200)
+
+    const old = await visit(host, '/_pdfjs/web/viewer.html?file=%2F%3Fraw%3D1').expect(302)
+    expect(old.headers['location']).toBe('/')
+
+    const raw = await visit(host, '/?raw=1').expect(200)
+    expect(raw.headers['content-type']).toBe('application/pdf')
+    expect(raw.headers['content-disposition']).toMatch(/^inline/)
   })
 })
 

@@ -12,7 +12,7 @@ const device = z.object({
   interval: z.number().positive(),
 })
 const token = z.object({ token: z.string().min(1) })
-const refusal = z.object({ code: z.string().optional(), message: z.string().optional() })
+const refusal = z.object({ error: z.string().optional(), message: z.string().optional() })
 
 export type DeviceCode = z.infer<typeof device>
 
@@ -38,9 +38,9 @@ export class MyceliumRepository {
     const response = await this.send('POST', 'device/token', { body: { device_code } })
 
     if (response.status === 400) {
-      const { code, message } = refusal.parse(await response.json())
+      const { error, message } = refusal.parse(await response.json())
 
-      if (code === 'authorization_pending') {
+      if (error === 'authorization_pending') {
         return undefined
       }
 

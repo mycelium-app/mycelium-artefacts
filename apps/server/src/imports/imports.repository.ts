@@ -102,12 +102,12 @@ export class ImportsRepository {
     return found?.id
   }
 
-  async deleteEmptyLayer(ownerId: string, layer: string): Promise<void> {
+  async deleteSameLayer(ownerId: string, layer: string, body: string): Promise<void> {
     await this.db
       .deleteFrom('pages')
       .where('ownerId', '=', ownerId)
       .where('layer', '=', layer)
-      .where('body', '=', '')
+      .where('body', 'in', ['', body])
       .execute()
   }
 
@@ -133,6 +133,18 @@ export class ImportsRepository {
         .execute()
       await new ImportsRepository(transaction).replaceGrants({ collectionId: row.id }, grants)
     })
+  }
+
+  async grantFirst(collectionId: string, grants: Grant[]): Promise<void> {
+    const held = await this.db
+      .selectFrom('grants')
+      .select('level')
+      .where('collectionId', '=', collectionId)
+      .executeTakeFirst()
+
+    if (!held) {
+      await this.replaceGrants({ collectionId }, grants)
+    }
   }
 
   async savePage({ row, versions, grants }: PageToSave): Promise<void> {

@@ -10,12 +10,17 @@ import { FilesRepository } from '../artefacts/files.repository.js'
 import { normalised, searchableText } from '../artefacts/kinds.js'
 import type { Person, Reader } from '../auth/actor.js'
 import { eachOf } from '../common/each-of.js'
-import { conflict, notFound, Problem } from '../common/problem.js'
+import { conflict, notFound, Problem, unavailable } from '../common/problem.js'
 import { CONFIG, type Config } from '../config/config.js'
 import { ConnectionsRepository } from '../connections/connections.repository.js'
-import { GROUP_LAYER, IMPORT_FILES_AT_ONCE, IMPORT_PROGRESS_STEP, MYCELIUM_NETWORK } from '../constants.js'
+import {
+  GROUP_LAYER,
+  IMPORT_FILES_AT_ONCE,
+  IMPORT_PROGRESS_STEP,
+  MYCELIUM_CLIENT_ID,
+  MYCELIUM_NETWORK,
+} from '../constants.js'
 import { EventsService } from '../events/events.service.js'
-import { GroupsRepository } from '../groups/groups.repository.js'
 import { documentOf, LivePages } from '../pages/live-pages.js'
 import {
   type ArtefactToSave,
@@ -31,8 +36,10 @@ import type {
   ExportedPage,
   ImportProblem,
   ImportStatus,
+  KindProgress,
   MyceliumExport,
 } from './imports.schemas.js'
+import { MyceliumGroups } from './mycelium-groups.service.js'
 import { type DeviceCode, MyceliumRepository } from './mycelium.repository.js'
 
 type Content = Pick<ArtefactToSave, 'versions' | 'artboards' | 'text'>
@@ -45,9 +52,13 @@ type Run = {
   found: MyceliumExport | undefined
   contents: Map<string, Content>
   problems: Map<string, ImportProblem>
+  handled: Set<string>
   progress: ImportStatus['progress']
   error: string | null
   isStopped: boolean
+  isReadOnly: boolean
+  afterFailure: 'ready' | 'signed_out'
+  finished: Promise<void>
 }
 type Places = { groups: Map<string, string>; chats: Map<string, string>; ids: Map<string, string> }
 
@@ -57,6 +68,7 @@ const FORGOTTEN: ImportStatus = {
   state: 'signed_out',
   signInUrl: null,
   counts: null,
+  kinds: null,
   problems: [],
   progress: null,
   error: null,
@@ -86,7 +98,7 @@ export class ImportsService {
     @Inject(CONFIG) private readonly config: Config,
     @Inject(MyceliumRepository) private readonly mycelium: MyceliumRepository,
     @Inject(ImportsRepository) private readonly imports: ImportsRepository,
-    @Inject(GroupsRepository) private readonly groups: GroupsRepository,
+    @Inject(MyceliumGroups) private readonly groups: MyceliumGroups,
     @Inject(ConnectionsRepository) private readonly connections: ConnectionsRepository,
     @Inject(FilesRepository) private readonly files: FilesRepository,
     @Inject(LivePages) private readonly live: LivePages,
@@ -94,9 +106,7 @@ export class ImportsService {
   ) {}
 
   async signIn(person: Person): Promise<ImportStatus> {
-    if (!this.config.myceliumUrl) {
-      throw conflict('import_not_set_up', 'This server is not set up to import from Mycelium.')
-    }
+    this.requireMycelium()
 
     const running = this.runs.get(person.ownerId)
 
@@ -109,20 +119,7 @@ export class ImportsService {
     }
 
     const code = await this.mycelium.startSignIn()
-    const run: Run = {
-      person,
-      state: 'waiting',
-      signInUrl: code.verification_uri_complete,
-      token: undefined,
-      found: undefined,
-      contents: new Map(),
-      problems: new Map(),
-      progress: null,
-      error: null,
-      isStopped: false,
-    }
-    this.runs.set(person.ownerId, run)
-    this.announce(run)
+    const run = this.begin(person, { state: 'waiting', signInUrl: code.verification_uri_complete })
     void this.prepare(run, code)
 
     return this.status(person)
@@ -150,6 +147,23 @@ export class ImportsService {
             publicLinks: found.artefacts.filter((artefact) => artefact.public).length,
           }
         : null,
+      kinds: found
+        ? {
+            artefacts: this.kindOf(run, found.artefacts),
+            pages: this.kindOf(
+              run,
+              found.pages.filter((page) => page.layer === null),
+            ),
+            instructions: this.kindOf(
+              run,
+              found.pages.filter((page) => page.layer !== null),
+            ),
+            publicLinks: this.kindOf(
+              run,
+              found.artefacts.filter((artefact) => artefact.public),
+            ),
+          }
+        : null,
       problems: state === 'reading' ? [] : [...run.problems.values()],
     }
   }
@@ -161,7 +175,25 @@ export class ImportsService {
       throw conflict('import_not_ready', 'Mycelium has not been read yet. Wait until it has.')
     }
 
-    void this.import(run)
+    run.finished = this.import(run)
+
+    return this.status(person)
+  }
+
+  startWith(person: Person, token: string): ImportStatus {
+    this.requireMycelium()
+    const running = this.runs.get(person.ownerId)
+
+    if (running?.state === 'importing') {
+      throw conflict('import_running', 'An import is running. Wait until it finishes, or cancel it.')
+    }
+
+    if (running) {
+      running.isStopped = true
+    }
+
+    const run = this.begin(person, { state: 'importing', token, afterFailure: 'signed_out' })
+    run.finished = this.import(run)
 
     return this.status(person)
   }
@@ -182,17 +214,69 @@ export class ImportsService {
     return { title: artefact.title, mediaType: latest.media_type, body }
   }
 
-  stop({ ownerId }: Person): void {
+  async stop({ ownerId }: Person): Promise<void> {
     const run = this.runs.get(ownerId)
 
-    if (run?.state === 'importing') {
-      throw conflict('import_running', 'The import is running. Wait until it finishes.')
+    if (!run) {
+      return
     }
 
-    if (run) {
-      run.isStopped = true
+    run.isStopped = true
+    await run.finished
+
+    if (this.runs.get(ownerId) === run) {
       this.runs.delete(ownerId)
-      this.announce(run)
+    }
+
+    this.announce(run)
+
+    if (run.isReadOnly && run.state !== 'done') {
+      throw unavailable(
+        'mycelium_read_only',
+        'The import has stopped, but Mycelium cannot be reached and is still read-only. Allow changes in Mycelium.',
+      )
+    }
+  }
+
+  private requireMycelium(): void {
+    if (!this.config.myceliumUrl) {
+      throw conflict('import_not_set_up', 'This server is not set up to import from Mycelium.')
+    }
+  }
+
+  private begin(person: Person, first: Partial<Run>): Run {
+    const run: Run = {
+      person,
+      state: 'waiting',
+      signInUrl: null,
+      token: undefined,
+      found: undefined,
+      contents: new Map(),
+      problems: new Map(),
+      handled: new Set(),
+      progress: null,
+      error: null,
+      isStopped: false,
+      isReadOnly: false,
+      afterFailure: 'ready',
+      finished: Promise.resolve(),
+      ...first,
+    }
+    this.runs.set(person.ownerId, run)
+    this.announce(run)
+
+    return run
+  }
+
+  private kindOf(run: Run, items: { id: string; title: string }[]): KindProgress {
+    return {
+      total: items.length,
+      done: items.filter(({ id }) => run.handled.has(id)).length,
+      problems: items.flatMap(({ id, title }) => {
+        const problem = run.problems.get(id)
+
+        return problem ? [{ title, reason: problem.reason }] : []
+      }),
     }
   }
 
@@ -218,14 +302,32 @@ export class ImportsService {
     this.show(run, { state: 'importing', error: null })
 
     try {
+      run.isReadOnly = true
       await this.mycelium.setReadOnly(token, true)
-      await this.read(run)
+      run.found = await this.mycelium.read(token)
+      run.problems.clear()
+      run.handled.clear()
       await this.save(run)
-      this.show(run, { state: 'done', progress: null })
-      this.events.announce(run.person.ownerId, { type: 'groups' })
+
+      if (run.isStopped) {
+        await this.allowChanges(run)
+      } else {
+        this.show(run, { state: 'done', progress: null })
+      }
     } catch (error) {
-      await this.mycelium.setReadOnly(token, false).catch(() => undefined)
-      this.show(run, { state: 'ready', progress: null, error: this.messageOf(error) })
+      await this.allowChanges(run)
+      this.show(run, { state: run.afterFailure, progress: null, error: this.messageOf(error) })
+    }
+
+    this.events.announce(run.person.ownerId, { type: 'groups' })
+  }
+
+  private async allowChanges(run: Run): Promise<void> {
+    try {
+      await this.mycelium.setReadOnly(run.token ?? '', false)
+      run.isReadOnly = false
+    } catch (error) {
+      this.logger.error(`Mycelium is still read-only. ${String(error)}`)
     }
   }
 
@@ -263,7 +365,7 @@ export class ImportsService {
     const { ownerId } = run.person
     const known = await this.imports.items(ownerId)
     const places: Places = {
-      groups: await this.saveGroups(ownerId, found, known),
+      groups: await this.groups.place(ownerId, found.groups),
       chats: new Map(),
       ids: new Map(),
     }
@@ -273,58 +375,42 @@ export class ImportsService {
     }
     this.announce(run)
 
+    const connection = await this.connections.findClient(ownerId, MYCELIUM_CLIENT_ID)
+    const network = connection?.network ?? MYCELIUM_NETWORK
+
     for (const { id, title } of found.chats) {
-      const chat = { ownerId, network: MYCELIUM_NETWORK, externalId: id, name: title }
+      const chat = { ownerId, network, externalId: id, name: title }
       places.chats.set(id, await this.connections.chatOf(chat))
     }
 
     for (const collection of found.collections) {
-      await this.attempt(run, { id: collection.id, title: collection.name }, () =>
+      await this.handle(run, { id: collection.id, title: collection.name }, () =>
         this.saveCollection(run, collection, known, places),
       )
-      this.advance(run)
     }
 
     for (const page of parentsFirst(found.pages)) {
-      if (!run.problems.has(page.id)) {
-        await this.attempt(run, page, () => this.savePage(run, page, known, places))
-      }
-
-      this.advance(run)
+      await this.handle(run, page, () => this.savePage(run, page, known, places))
     }
 
-    const artefacts = found.artefacts.toSorted(
-      (one, other) => Number(other.kind === 'design_system') - Number(one.kind === 'design_system'),
-    )
-
-    for (const artefact of artefacts) {
-      if (!run.problems.has(artefact.id)) {
-        await this.attempt(run, artefact, () => this.saveArtefact(run, artefact, known, places))
-      }
-
-      this.advance(run)
-    }
+    const saveAll = (artefacts: ExportedArtefact[]) =>
+      eachOf(artefacts, IMPORT_FILES_AT_ONCE, (artefact) =>
+        this.handle(run, artefact, () => this.saveArtefact(run, artefact, known, places)),
+      )
+    await saveAll(found.artefacts.filter(({ kind }) => kind === 'design_system'))
+    await saveAll(found.artefacts.filter(({ kind }) => kind !== 'design_system'))
   }
 
-  private async saveGroups(
-    ownerId: string,
-    found: MyceliumExport,
-    known: Map<string, ImportedItem>,
-  ): Promise<Map<string, string>> {
-    const here = await this.groups.list(ownerId)
-    const places = new Map<string, string>()
-
-    for (const { id, name } of found.groups) {
-      const importedId = known.get(`group:${id}`)?.localId
-      const existing =
-        here.find((group) => group.id === importedId) ??
-        here.find((group) => group.name.toLowerCase() === name.toLowerCase())
-      const localId = existing?.id ?? (await this.groups.create(ownerId, { name: name.slice(0, 100) })).id
-      await this.imports.record({ ownerId, kind: 'group', sourceId: id, localId, sourceHash: '' })
-      places.set(id, localId)
+  private async handle(
+    run: Run,
+    source: { id: string; title: string },
+    work: () => Promise<void>,
+  ): Promise<void> {
+    if (!run.isStopped) {
+      await this.attempt(run, source, work)
+      run.handled.add(source.id)
+      this.advance(run)
     }
-
-    return places
   }
 
   private async saveCollection(
@@ -340,6 +426,8 @@ export class ImportsService {
     places.ids.set(sourceId, id)
 
     if (held && !item) {
+      await this.imports.grantFirst(held, this.grantsOf(access, places))
+
       return
     }
 
@@ -420,7 +508,7 @@ export class ImportsService {
         }
 
         if (layer) {
-          await this.imports.deleteEmptyLayer(ownerId, layer)
+          await this.imports.deleteSameLayer(ownerId, layer, body)
         }
 
         await this.imports.savePage({ row, versions: [...earlier, latest], grants })

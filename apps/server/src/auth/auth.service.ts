@@ -1,4 +1,6 @@
-import { Inject, Injectable } from '@nestjs/common'
+import { inspect } from 'node:util'
+
+import { Inject, Injectable, Logger } from '@nestjs/common'
 import * as oidc from 'openid-client'
 import { z } from 'zod'
 
@@ -20,6 +22,7 @@ const DAY_MS = 86_400_000
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger('SignIn')
   private discovered: Promise<oidc.Configuration> | undefined
 
   constructor(
@@ -73,7 +76,14 @@ export class AuthService {
       })
       .then(
         (tokens) => tokens.claims(),
-        () => undefined,
+        (error: unknown) => {
+          const { message, code, error_description: description } = error as Partial<oidc.ResponseBodyError>
+          this.logger.error(
+            `The identity provider refused a sign-in: ${[message, code, description].filter(Boolean).join(', ')}`,
+          )
+
+          return undefined
+        },
       )
 
     if (!claims) {
@@ -141,8 +151,9 @@ export class AuthService {
 
     try {
       return await this.discovered
-    } catch {
+    } catch (error) {
       this.discovered = undefined
+      this.logger.error(`Sign-in cannot use the identity provider ${issuer}: ${inspect(error)}`)
 
       throw unavailable(
         'provider_unreachable',

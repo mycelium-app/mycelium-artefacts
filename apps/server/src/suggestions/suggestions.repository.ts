@@ -33,6 +33,17 @@ export class SuggestionsRepository {
       .execute()
   }
 
+  listDecided(connectionId: string, since: Date): Promise<SuggestionRow[]> {
+    return this.db
+      .selectFrom('suggestions')
+      .selectAll()
+      .where('connectionId', '=', connectionId)
+      .where('decidedAt', '>', since)
+      .orderBy('decidedAt')
+      .orderBy('id')
+      .execute()
+  }
+
   find(ownerId: string, id: string): Promise<SuggestionRow | undefined> {
     return this.db
       .selectFrom('suggestions')

@@ -39,6 +39,7 @@ import { GroupsService } from './groups/groups.service.js'
 import { ImportsController } from './imports/imports.controller.js'
 import { ImportsRepository } from './imports/imports.repository.js'
 import { ImportsService } from './imports/imports.service.js'
+import { MyceliumGroups } from './imports/mycelium-groups.service.js'
 import { MyceliumRepository } from './imports/mycelium.repository.js'
 import { InstructionsRepository } from './instructions/instructions.repository.js'
 import { InstructionsService } from './instructions/instructions.service.js'
@@ -150,6 +151,7 @@ import { SuggestionsService } from './suggestions/suggestions.service.js'
     OauthRepository,
     OauthService,
     MyceliumRepository,
+    MyceliumGroups,
     ImportsRepository,
     ImportsService,
   ],

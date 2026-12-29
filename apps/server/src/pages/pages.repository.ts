@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { sql } from 'kysely'
 
+import { AccessRepository } from '../access/access.repository.js'
 import { placed } from '../common/order.js'
 import { conflict, notFound } from '../common/problem.js'
 import { PAGE_VERSION_MINUTES } from '../constants.js'
@@ -66,6 +67,7 @@ export class PagesRepository {
           updatedAt: now,
         })
         .execute()
+      await new PagesRepository(transaction).keepRoleForApproval(page.ownerId, id)
 
       return id
     })
@@ -270,6 +272,7 @@ export class PagesRepository {
         .where('id', 'in', ids)
         .execute()
       await transaction.updateTable('pages').set({ parentId: place.parentId }).where('id', '=', id).execute()
+      await new PagesRepository(transaction).keepRoleForApproval(ownerId, id)
 
       const beside = await transaction
         .selectFrom('pages')
@@ -294,5 +297,28 @@ export class PagesRepository {
 
   async delete(id: string): Promise<void> {
     await this.db.deleteFrom('pages').where('id', '=', id).execute()
+  }
+
+  private async keepRoleForApproval(ownerId: string, id: string): Promise<void> {
+    const role = await this.db
+      .selectFrom('pages')
+      .innerJoin('collections', 'collections.id', 'pages.collectionId')
+      .select('pages.id')
+      .where('pages.id', '=', id)
+      .where('pages.parentId', 'is not', null)
+      .where('collections.builtin', '=', 'swarm')
+      .executeTakeFirst()
+
+    if (!role) {
+      return
+    }
+
+    const access = new AccessRepository(this.db)
+    const target = { kind: 'page', id } as const
+    const source = await access.sourceOf(ownerId, target)
+
+    if (source?.followsCollection) {
+      await access.keepOwnAccess(source, target, 'suggest')
+    }
   }
 }

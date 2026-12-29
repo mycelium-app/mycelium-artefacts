@@ -19,6 +19,7 @@ import { CONFIG, type Config } from '../config/config.js'
 import { ConnectionsService } from '../connections/connections.service.js'
 import {
   FAILED_CODE,
+  FORWARDED_HOST_HEADER,
   GONE_CODE,
   LIVE_CHECK_MS,
   LIVE_PATH,
@@ -65,7 +66,9 @@ export class LiveGateway implements OnApplicationBootstrap, BeforeApplicationShu
 
     const isInstructions = pathname === `${LIVE_PATH}/instructions`
 
-    if (pathname !== LIVE_PATH && !pageId && !isInstructions) {
+    const isForSite = request.headers[FORWARDED_HOST_HEADER] !== undefined
+
+    if (isForSite || (pathname !== LIVE_PATH && !pageId && !isInstructions)) {
       refuse(stream, 404, 'Not Found')
 
       return

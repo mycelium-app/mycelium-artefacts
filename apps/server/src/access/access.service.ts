@@ -32,6 +32,18 @@ export class AccessService {
     return actor.reader ? this.access.levelOf(actor.ownerId, target, actor.reader) : 'none'
   }
 
+  async isUndecided({ ownerId, reader }: Agent, target: Target): Promise<boolean> {
+    const source = await this.access.sourceOf(ownerId, target)
+
+    if (!source || !reader) {
+      return false
+    }
+
+    const held = await this.access.levelsHeldBy(source.holder)
+
+    return held.every((each) => each.reader.id !== reader.id)
+  }
+
   async require(actor: Actor, target: Target, needed: Level): Promise<Level> {
     const held = await this.levelOf(actor, target)
 
