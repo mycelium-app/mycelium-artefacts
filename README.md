@@ -1,0 +1,38 @@
+# Mycelium Artefacts
+
+Artefacts and pages that people and their agents make together: designs, web pages, documents, slides, dashboards and files, with versions, comments and public links.
+
+This is early software. Its API and settings can still change.
+
+- `apps/server`: the service (NestJS, Postgres). It holds the API, the MCP server for agents, the live connections and the public sites.
+- `apps/web`: the app and the site that visitors see (Svelte).
+- `packages/page-format`: how a page is written as Markdown, shared by both.
+
+## Run it
+
+[docs/deploy.md](docs/deploy.md) describes the container, its settings and its addresses. Run one container for each database: live editing and the import keep their state in memory, so a second copy would lose changes.
+
+## Work on it
+
+Install [mise](https://mise.jdx.dev) and Docker, then:
+
+```sh
+mise install
+pnpm install
+mise run db:up
+mise run check
+mise run test
+```
+
+The browser tests need a Chromium: `pnpm --filter @artefacts/web exec playwright-core install chromium-headless-shell`.
+
+## Contracts with other apps
+
+- [docs/app-api.md](docs/app-api.md): the API for an app that acts as the person, such as Workspaces
+- [docs/signed-calls.md](docs/signed-calls.md): calls from an app that runs agents, such as Runtime
+- [docs/instructions.md](docs/instructions.md): how that app follows the instructions for agents
+- [docs/mycelium-export.md](docs/mycelium-export.md): what the import needs from Mycelium
+
+## Licence
+
+[WTFPL](LICENSE)

@@ -1,0 +1,12 @@
+export const PHONE_QUERY = '(max-width: 720px)'
+export const PENDING_DELAY_MS = 500
+export const NOTICE_MS = 6000
+export const LIVE_RETRY_MS = [500, 1000, 2000, 5000, 10_000]
+export const APPEARANCE_KEY = 'artefacts:appearance'
+export const EXPANDED_KEY = 'artefacts:expanded'
+export const CONTENT_PREFIX = '/content'
+export const SITE_RELOAD_DELAY_MS = 300
+export const SITE_RETRY_MS = 5000
+export const SAVE_DELAY_MS = 1200
+export const DEVICE_DATA_KEY = 'artefacts:device:'
+export const TYPST_DELAY_MS = 600

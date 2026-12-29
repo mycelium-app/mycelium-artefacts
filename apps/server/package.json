@@ -1,0 +1,53 @@
+{
+  "name": "@artefacts/server",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": {
+      "artefacts-source": "./src/*.ts"
+    }
+  },
+  "files": [
+    "assets",
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@artefacts/page-format": "workspace:*",
+    "@modelcontextprotocol/server": "catalog:",
+    "@nestjs/common": "catalog:",
+    "@nestjs/core": "catalog:",
+    "@nestjs/platform-express": "catalog:",
+    "express": "catalog:",
+    "jose": "catalog:",
+    "kysely": "catalog:",
+    "lib0": "catalog:",
+    "openid-client": "catalog:",
+    "pg": "catalog:",
+    "prosemirror-model": "catalog:",
+    "prosemirror-state": "catalog:",
+    "prosemirror-view": "catalog:",
+    "puppeteer-core": "catalog:",
+    "reflect-metadata": "catalog:",
+    "rxjs": "catalog:",
+    "ws": "catalog:",
+    "y-prosemirror": "catalog:",
+    "y-protocols": "catalog:",
+    "yjs": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "catalog:",
+    "@nestjs/testing": "catalog:",
+    "@types/express": "catalog:",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "@types/supertest": "catalog:",
+    "@types/ws": "catalog:",
+    "supertest": "catalog:"
+  }
+}

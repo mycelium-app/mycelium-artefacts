@@ -1,0 +1,25 @@
+{
+  "name": "@artefacts/page-format",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": {
+      "artefacts-source": "./src/*.ts",
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "markdown-it": "catalog:",
+    "prosemirror-markdown": "catalog:",
+    "prosemirror-model": "catalog:",
+    "prosemirror-tables": "catalog:"
+  }
+}

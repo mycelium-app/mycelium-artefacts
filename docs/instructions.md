@@ -1,0 +1,47 @@
+# Instructions for agents
+
+How an app that runs agents, such as Mycelium Runtime, gets the instructions that people keep in Artefacts, and keeps working while Artefacts cannot be reached.
+
+## What Artefacts keeps
+
+The collection Instructions has one page for all groups and one for each group. The app sees a page only if its group is matched to a group in Artefacts. Pages that a person adds beside or inside them are ordinary pages, and chats do not get them.
+
+A person changes instructions like any page. An agent needs access to the page, as for every page: with "can suggest" its change waits until a person accepts it. The pages have a history. They cannot be moved or deleted. An empty page means no instructions.
+
+## Following them
+
+The app opens a WebSocket to `/api/live/instructions` on the origin of Artefacts, with `Authorization: Bearer <token>`. The token is the one of its connection for all groups, see [signed-calls.md](signed-calls.md). Another token gets 401.
+
+Artefacts sends everything when the socket opens, and everything again after each change:
+
+```json
+{
+  "instructions": [
+    {
+      "groups": null,
+      "title": "All groups",
+      "text": "Be brief.",
+      "version": 4,
+      "editedAt": "2027-01-04T11:40:00.000Z"
+    },
+    {
+      "groups": ["g-work"],
+      "title": "Work",
+      "text": "Use the tide table.",
+      "version": 1,
+      "editedAt": "2027-01-04T11:20:00.000Z"
+    }
+  ]
+}
+```
+
+- `groups` holds the app's own IDs for the groups. `null` means every chat, also in No Group.
+- `text` is Markdown.
+- A message replaces the previous one completely. A group that is left out has no instructions of its own.
+- A change that a person types arrives about a second later.
+
+The app keeps the last message on disk and gives a new chat the text for all groups, then the text for its group. It uses the copy while the socket is closed, and never asks Artefacts when a chat starts. It answers pings, and opens the socket again when it closes, waiting longer after each failure. Close code 4401 means that a person disconnected the app: keep the copy, and ask the person to connect again.
+
+## Before the first connection
+
+Imported instructions are read-only in Artefacts until an app opens this socket for the first time, because Mycelium still gives them to its chats. From then on they are changed in Artefacts only.

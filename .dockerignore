@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+.git
+.design
+.env
+data
+docs
+apps/web/e2e
+**/*.spec.ts

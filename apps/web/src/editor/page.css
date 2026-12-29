@@ -1,0 +1,251 @@
+.page-text {
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-variant-ligatures: none;
+}
+
+.page-text > * + * {
+  margin-top: 10px;
+}
+
+.page-text :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 650;
+  margin: 22px 0 8px;
+}
+
+.page-text > :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+
+.page-text h1 {
+  font-size: 24px;
+  line-height: 32px;
+}
+
+.page-text h2 {
+  font-size: 20px;
+  line-height: 28px;
+}
+
+.page-text h3 {
+  font-size: 17px;
+  line-height: 26px;
+}
+
+.page-text :is(h4, h5, h6) {
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.page-text a:not(.embed) {
+  color: var(--acc);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.page-text :is(ul, ol) {
+  padding-left: 24px;
+}
+
+.page-text li {
+  margin: 5px 0;
+}
+
+.page-text li > * + * {
+  margin-top: 5px;
+}
+
+.page-text ul[data-tasks] {
+  list-style: none;
+  padding: 0;
+}
+
+.page-text .task {
+  display: flex;
+  gap: 10px;
+}
+
+.page-text .task-text {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.page-text .task-box {
+  flex: none;
+  position: relative;
+  width: 17px;
+  height: 17px;
+  margin-top: 4px;
+  border-radius: 5px;
+  background: var(--control);
+  color: transparent;
+  display: grid;
+  place-items: center;
+}
+
+.page-text .task-box::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+
+.page-text .task-box:hover {
+  background: var(--control-hover);
+}
+
+.page-text .task-box[aria-checked='true'] {
+  background: var(--acc);
+  color: var(--on-acc);
+}
+
+.page-text .note {
+  display: flex;
+  gap: 11px;
+  background: var(--raise);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.page-text .note-icon {
+  margin-top: 2px;
+  color: var(--acc);
+}
+
+.page-text .note:is([data-note='warning'], [data-note='caution'], [data-note='important']) {
+  background: var(--note);
+}
+
+.page-text .note:is([data-note='warning'], [data-note='caution'], [data-note='important']) .note-icon {
+  color: var(--warn);
+}
+
+.page-text .note-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.page-text .note-text > * + * {
+  margin-top: 8px;
+}
+
+.page-text blockquote {
+  padding-left: 16px;
+  box-shadow: inset 3px 0 var(--control);
+  color: var(--soft);
+}
+
+.page-text code {
+  font: 0.87em/1.4 var(--mono);
+  background: var(--code);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+.page-text pre {
+  background: var(--code);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin: 12px 0;
+  overflow-x: auto;
+}
+
+.page-text pre code {
+  font: 12.5px/20px var(--mono);
+  background: none;
+  padding: 0;
+  white-space: pre;
+}
+
+.page-text hr {
+  border: 0;
+  height: 1px;
+  background: var(--line);
+  margin: 22px 0;
+}
+
+.page-text img {
+  max-width: 100%;
+  border-radius: 10px;
+}
+
+.page-text .embedded {
+  white-space: normal;
+  margin: 12px 0;
+}
+
+.page-text .tableWrapper {
+  overflow-x: auto;
+  margin: 12px 0;
+}
+
+.page-text table {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.page-text :is(th, td) {
+  position: relative;
+  min-width: 80px;
+  padding: 7px 10px;
+  box-shadow: inset 0 -1px var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.page-text th {
+  font-weight: 600;
+}
+
+.page-text .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--acc);
+  opacity: 0.18;
+  pointer-events: none;
+}
+
+.page-text .ProseMirror-selectednode {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+
+.page-text .ProseMirror-gapcursor {
+  position: relative;
+}
+
+.page-text .ProseMirror-gapcursor::after {
+  content: '';
+  position: absolute;
+  top: -6px;
+  width: 24px;
+  height: 2px;
+  background: var(--acc);
+}
+
+.page-text .added {
+  background: var(--added);
+  border-radius: 3px;
+}
+
+.page-text .removed {
+  background: var(--removed);
+  border-radius: 3px;
+  text-decoration: line-through;
+}
+
+.page-text p.empty::before {
+  content: attr(data-hint);
+  float: left;
+  height: 0;
+  color: var(--mut);
+  pointer-events: none;
+}
