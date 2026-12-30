@@ -9,7 +9,6 @@
   import ArtefactScreen from './screens/ArtefactScreen.svelte'
   import CollectionScreen from './screens/CollectionScreen.svelte'
   import ConsentScreen from './screens/ConsentScreen.svelte'
-  import ImportScreen from './screens/ImportScreen.svelte'
   import LibraryScreen from './screens/LibraryScreen.svelte'
   import Missing from './screens/Missing.svelte'
   import PageScreen from './screens/PageScreen.svelte'
@@ -25,6 +24,12 @@
   $effect(() => {
     if (library.settings) {
       appearance.choose(library.settings.appearance)
+    }
+  })
+
+  $effect(() => {
+    if (section === 'import') {
+      router.go('/', { replace: true })
     }
   })
 
@@ -44,8 +49,6 @@
     <SearchScreen />
   {:else if section === 'settings' && !id}
     <SettingsScreen />
-  {:else if section === 'import' && !id && library.settings?.canImport}
-    <ImportScreen />
   {:else if section === 'collections' && library.collection(id)}
     {#key id}<CollectionScreen {id} />{/key}
   {:else if section === 'pages' && library.page(id)}

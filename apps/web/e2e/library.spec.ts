@@ -38,6 +38,13 @@ it('fits every screen in 360 and 1280 pixels, with its frame and as a bare conte
   expect(studio.problems).toEqual([])
 }, 40_000)
 
+it('opens the start page from an old link to the import', async () => {
+  const page = await studio.open('/import')
+  await page.getByRole('main').getByRole('button', { name: 'New' }).waitFor()
+
+  expect(new URL(page.url()).pathname).toBe('/')
+})
+
 it('shows no sidebar or header in a bare content view, also after following a link', async () => {
   const page = await studio.open(`/content/pages/${harbour.releasing}`)
   await page.getByRole('main').getByRole('link', { name: 'Architecture', exact: true }).click()

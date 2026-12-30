@@ -101,13 +101,6 @@ export type ExportedCollection = z.infer<typeof collection>
 export type ExportedPage = z.infer<typeof page>
 export type ExportedArtefact = z.infer<typeof artefact>
 
-export type ImportProblem = {
-  id: string
-  title: string
-  reason: string
-  canDownload: boolean
-}
-
 export type ImportKind = 'artefacts' | 'pages' | 'instructions' | 'publicLinks'
 export type KindProgress = { total: number; done: number; problems: { title: string; reason: string }[] }
 
@@ -115,11 +108,7 @@ export const tokenImport = z.object({ token: z.string().min(1).max(4000) })
 export type TokenImport = z.infer<typeof tokenImport>
 
 export type ImportStatus = {
-  state: 'signed_out' | 'waiting' | 'reading' | 'ready' | 'importing' | 'done'
-  signInUrl: string | null
-  counts: { artefacts: number; pages: number; comments: number; publicLinks: number } | null
+  state: 'signed_out' | 'importing' | 'done'
   kinds: Record<ImportKind, KindProgress> | null
-  problems: ImportProblem[]
-  progress: { done: number; total: number } | null
   error: string | null
 }

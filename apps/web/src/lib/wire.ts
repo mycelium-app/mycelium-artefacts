@@ -13,7 +13,6 @@ import type { Collection as ServerCollection } from '@artefacts/server/collectio
 import type { Comment as ServerComment } from '@artefacts/server/comments/comments.schemas'
 import type { Connection as ServerConnection } from '@artefacts/server/connections/connections.schemas'
 import type { Group as ServerGroup } from '@artefacts/server/groups/groups.repository'
-import type { ImportStatus as ServerImportStatus } from '@artefacts/server/imports/imports.schemas'
 import type {
   Page as ServerPage,
   PageSummary as ServerPageSummary,
@@ -46,7 +45,6 @@ export type Comment = Wire<ServerComment>
 export type Connection = Wire<ServerConnection>
 export type DataEntry = Omit<Wire<ServerDataEntry>, 'value'> & { value: unknown }
 export type Group = Wire<ServerGroup>
-export type ImportStatus = ServerImportStatus
 export type Page = Wire<ServerPage>
 export type PageSummary = Wire<ServerPageSummary>
 export type PageVersion = Wire<ServerPageVersion>

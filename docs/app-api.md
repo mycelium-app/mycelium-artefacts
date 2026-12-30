@@ -227,6 +227,8 @@ A link to another page or artefact opens in the same view, and the address chang
 
 ## Importing from Mycelium
 
+Mycelium starts the import. Artefacts has no page for it.
+
 `POST /api/import/mycelium` with `{"token": "<export token>"}` imports everything from the Mycelium at `MYCELIUM_URL`. The token is the one [mycelium-export.md](mycelium-export.md) describes. The answer is 202 with the status, 409 `import_running` while an import runs, or 409 `import_not_set_up` without `MYCELIUM_URL`.
 
 `GET /api/import` answers with the status:
@@ -234,8 +236,6 @@ A link to another page or artefact opens in the same view, and the address chang
 ```json
 {
   "state": "importing",
-  "signInUrl": null,
-  "counts": { "artefacts": 40, "pages": 12, "comments": 9, "publicLinks": 3 },
   "kinds": {
     "artefacts": {
       "total": 40,
@@ -246,15 +246,13 @@ A link to another page or artefact opens in the same view, and the address chang
     "instructions": { "total": 4, "done": 4, "problems": [] },
     "publicLinks": { "total": 3, "done": 1, "problems": [] }
   },
-  "problems": [],
-  "progress": { "done": 32, "total": 55 },
   "error": null
 }
 ```
 
 - `kinds` is `null` until Mycelium has been read. `done` counts everything that was handled, problems included. `pages` leaves out the instructions.
 - The import has finished when `state` is `done`. It has failed when `state` is `signed_out` and `error` says why. Artefacts then makes Mycelium's copies editable again.
-- The socket at `/api/live` sends `{"type": "import"}` when the status changes.
+- No message on the socket at `/api/live` tells about the status. Ask for it again while `state` is `importing`.
 - `DELETE /api/import` stops it. The answer is 204 once it has stopped and Mycelium's copies are editable again, or 503 `mycelium_read_only` when Mycelium could not be reached for that. What was saved stays, and a later import carries on. After `done` it only forgets the status, and Mycelium stays read-only.
 - The status is kept in memory. When Artefacts restarts during an import, `state` is `signed_out`, `error` is `null`, and Mycelium is still read-only.
 

@@ -20,7 +20,6 @@ export class SettingsService {
     return {
       ...(await this.people.settings(ownerId)),
       pagesDomain: this.config.pagesDomain,
-      canImport: this.config.myceliumUrl !== undefined,
     }
   }
 

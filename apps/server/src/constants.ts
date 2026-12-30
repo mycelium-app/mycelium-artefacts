@@ -78,4 +78,3 @@ export const SITE_KEEP_ALIVE_MS = 25_000
 export const MYCELIUM_TIMEOUT_MS = 60_000
 export const MYCELIUM_NETWORK = 'mycelium'
 export const IMPORT_FILES_AT_ONCE = 6
-export const IMPORT_PROGRESS_STEP = 10

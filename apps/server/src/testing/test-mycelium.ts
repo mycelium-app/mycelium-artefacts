@@ -18,8 +18,6 @@ const AGENT = { kind: 'agent', name: 'Tidy the harbour' } as const
 export class TestMycelium {
   readonly files = new Map<string, Buffer>()
   readonly freezes: boolean[] = []
-  isAllowed = false
-  refusals = 0
   isFailing = false
   delay: Promise<void> = Promise.resolve()
   exported: Exported = { groups: [], chats: [], collections: [], pages: [], artefacts: [] }
@@ -109,24 +107,6 @@ export class TestMycelium {
 
   private route(app: express.Express): void {
     app.use(express.json())
-    app.post('/api/v1/device', (_, response) => {
-      response.json({
-        device_code: 'code',
-        user_code: 'BCDF-GHJK',
-        verification_uri: `${this.url}/approve`,
-        verification_uri_complete: `${this.url}/approve?code=BCDF-GHJK`,
-        interval: 0.02,
-        expires_in: 600,
-      })
-    })
-    app.post('/api/v1/device/token', (_, response) => {
-      if (this.isAllowed) {
-        response.json({ kind: 'export', id: randomUUID(), token: TOKEN })
-      } else {
-        this.refusals += 1
-        response.status(400).json({ error: 'authorization_pending', message: 'Waiting for you.' })
-      }
-    })
     app.use('/api/v1/export', (request, response, next) => {
       if (request.headers.authorization === `Bearer ${TOKEN}`) {
         next()

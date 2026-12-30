@@ -6,13 +6,9 @@ All addresses are under `<Mycelium>/api/v1`. JSON fields are in snake case and t
 
 ## Permission
 
-Mycelium can start the import itself and hand over a token with the scope below, see [app-api.md](app-api.md#importing-from-mycelium). An import that a person starts in Artefacts uses Mycelium's device sign-in with the kind `export`.
+Mycelium starts the import and hands over an export token, see [app-api.md](app-api.md#importing-from-mycelium).
 
-1. Artefacts sends `POST /device` with `{"kind": "export", "label": "Artefacts", "hostname": "<host of Artefacts>", "os": "", "arch": ""}`. The answer is the usual one: `device_code`, `verification_uri_complete`, `interval` and the rest.
-2. The person opens `verification_uri_complete` and approves. The page says that the app at that host can read all artefacts, knowledge pages and instructions, and can make them read-only in Mycelium. It names nothing else.
-3. Artefacts sends `POST /device/token` every `interval` seconds, with the usual `authorization_pending`, `access_denied` and `expired_token` answers. The answer holds `token`.
-
-The token has one scope, `artefacts:export`. It opens the three addresses below and nothing else, it belongs to the person who approved it, and it expires after 24 hours. Artefacts keeps it in memory only.
+The token has one scope, `artefacts:export`. It opens the three addresses below and nothing else, it belongs to the person whose things are moved, and it expires after 24 hours. Artefacts keeps it in memory only.
 
 ## Everything in one answer
 
@@ -111,7 +107,7 @@ Memories, access requests that wait and changes that wait for approval are left 
 
 ## What happens in an import
 
-1. When a person starts it in Artefacts, Artefacts first reads everything and downloads the contents, while Mycelium works as usual. The person sees the counts and what cannot be imported, and presses Import.
+1. A person starts it in Mycelium.
 2. Artefacts turns read-only on, reads everything, downloads what it does not have and saves it.
 3. If it fails or is cancelled on the way, Artefacts turns read-only off, and the person can try again.
 

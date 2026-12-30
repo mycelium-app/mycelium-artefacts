@@ -3,7 +3,6 @@
   import { dialogs } from '../lib/dialogs.svelte'
   import { whenOf } from '../lib/format'
   import { library } from '../lib/library.svelte'
-  import { router } from '../lib/router.svelte'
   import Icon from '../lib/ui/Icon.svelte'
   import { iconOf } from '../lib/ui/icons'
   import Menu, { type MenuItem } from '../lib/ui/Menu.svelte'
@@ -86,12 +85,6 @@
       onchange={(designSystemId) => saveSettings({ designSystemId })}
     />
   </div>
-  {#if settings.canImport}
-    <div class="line">
-      <span>Import from Mycelium</span>
-      <a class="button plain" href={router.to('/import')}>Import</a>
-    </div>
-  {/if}
 
   {#if !hasRuntime}
     <div class="heading">

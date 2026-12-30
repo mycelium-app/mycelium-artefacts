@@ -12,5 +12,4 @@ export type Settings = {
   appearance: Appearance
   designSystemId: string | null
   pagesDomain: string
-  canImport: boolean
 }

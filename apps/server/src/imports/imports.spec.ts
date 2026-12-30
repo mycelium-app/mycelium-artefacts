@@ -8,7 +8,7 @@ import { ConnectionsService } from '../connections/connections.service.js'
 import { NETWORK, PUBLIC_KEY, signCall } from '../testing/signing.js'
 import { createTestApp, type TestApp, type TestPerson } from '../testing/test-app.js'
 import { TestMycelium, TOKEN } from '../testing/test-mycelium.js'
-import type { ImportStatus } from './imports.schemas.js'
+import type { ImportKind, ImportStatus } from './imports.schemas.js'
 
 const WORK = 'work'
 const GUIDE = randomUUID()
@@ -45,55 +45,17 @@ const status = async (): Promise<ImportStatus> => (await sam.get('/api/import').
 const reaches = (state: ImportStatus['state']) =>
   vi.waitFor(async () => expect((await status()).state).toBe(state), { timeout: 5000 })
 
-async function read(): Promise<ImportStatus> {
-  mycelium.isAllowed = true
-  await sam.post('/api/import/sign-in').expect(200)
-  await reaches('ready')
-
-  return status()
-}
+const start = () => sam.post('/api/import/mycelium', { token: TOKEN })
+const problemsOf = ({ kinds }: ImportStatus, kind: ImportKind = 'artefacts') => kinds?.[kind].problems
 
 async function importAll(): Promise<ImportStatus> {
-  await read()
-  await sam.post('/api/import').expect(202)
+  await start().expect(202)
   await reaches('done')
 
   return status()
 }
 
 const listed = async (path: string) => (await sam.get(path).expect(200)).body
-
-it('waits for the person to allow it in Mycelium, then counts what is there', async () => {
-  mycelium.artefact('markdown', 'Tide table', ['# Tides'], {
-    public: true,
-    comments: [
-      {
-        id: randomUUID(),
-        body: 'Check March.',
-        anchor: null,
-        resolved: false,
-        author: { kind: 'person', name: 'Sam' },
-        created_at: '2026-11-03T10:00:00Z',
-      },
-    ],
-  })
-  mycelium.page(GUIDE, 'Releasing', 'Push one tag.')
-
-  const { body } = await sam.post('/api/import/sign-in').expect(200)
-
-  expect(body).toMatchObject({ state: 'waiting', signInUrl: `${mycelium.url}/approve?code=BCDF-GHJK` })
-  await sam.post('/api/import').expect(409)
-  await vi.waitFor(() => expect(mycelium.refusals).toBeGreaterThan(1))
-  expect(await status()).toMatchObject({ state: 'waiting', error: null })
-  mycelium.isAllowed = true
-  await reaches('ready')
-  expect(await status()).toMatchObject({
-    counts: { artefacts: 1, pages: 1, comments: 1, publicLinks: 1 },
-    problems: [],
-  })
-  expect(await listed('/api/artefacts')).toEqual([])
-  expect(mycelium.freezes).toEqual([])
-})
 
 describe('an import', () => {
   it('keeps IDs, versions, authors, comments, page data, access and addresses', async () => {
@@ -133,7 +95,9 @@ describe('an import', () => {
       },
     )
 
-    expect(await importAll()).toMatchObject({ problems: [], error: null })
+    const imported = await importAll()
+    expect(imported.error).toBeNull()
+    expect(problemsOf(imported)).toEqual([])
 
     const { body: saved } = await sam.get(`/api/artefacts/${design.id}`).expect(200)
     const [work] = await listed('/api/groups')
@@ -245,34 +209,19 @@ describe('an import', () => {
 })
 
 describe('what cannot be imported', () => {
-  it('is listed before the import with a download, and the rest is imported', async () => {
+  it('is listed with the reason, and the rest is imported', async () => {
     const damaged = mycelium.artefact('drawing', 'Old sketch.excalidraw', ['{"elements":'])
     damaged.versions[0]!.media_type = 'text/plain'
     const missing = mycelium.artefact('markdown', 'Lost', ['gone'])
     mycelium.files.delete(missing.versions[0]!.sha256)
     mycelium.artefact('markdown', 'Tide table', ['# Tides'])
 
-    const { problems } = await read()
+    const problems = problemsOf(await importAll())
 
-    expect(problems).toHaveLength(2)
-    expect(problems).toContainEqual({
-      id: damaged.id,
-      title: 'Old sketch.excalidraw',
-      reason: 'The file is damaged',
-      canDownload: true,
-    })
-    expect(problems).toContainEqual({
-      id: missing.id,
-      title: 'Lost',
-      reason: 'The file is missing',
-      canDownload: false,
-    })
-    const { headers, text } = await sam.get(`/api/import/files/${damaged.id}`).expect(200)
-    expect(headers['content-disposition']).toContain('Old sketch.excalidraw')
-    expect(text).toBe('{"elements":')
-
-    await sam.post('/api/import').expect(202)
-    await reaches('done')
+    expect(problems).toEqual([
+      { title: 'Old sketch.excalidraw', reason: 'The file is damaged' },
+      { title: 'Lost', reason: 'The file is missing' },
+    ])
     expect((await listed('/api/artefacts')).map((each: { title: string }) => each.title)).toEqual([
       'Tide table',
     ])
@@ -286,11 +235,11 @@ describe('what cannot be imported', () => {
     mycelium.artefact('markdown', 'Public tides', ['a'], { address: 'tides', public: true })
     mycelium.artefact('markdown', 'Private tides', ['b'], { address: 'tides' })
 
-    const { problems } = await importAll()
+    const imported = await importAll()
 
-    expect(problems).toMatchObject([
-      { title: 'Public tides', reason: 'Its public address is already used here' },
-    ])
+    const taken = [{ title: 'Public tides', reason: 'Its public address is already used here' }]
+    expect(problemsOf(imported)).toEqual(taken)
+    expect(problemsOf(imported, 'publicLinks')).toEqual(taken)
     expect((await listed('/api/artefacts')).map((each: { title: string }) => each.title).toSorted()).toEqual([
       'Mine',
       'Private tides',
@@ -309,7 +258,9 @@ describe('importing again', () => {
     tides.versions.push({ ...tides.versions[0]!, version: 2, sha256: mycelium.file('# New') })
     page.body = 'Push two tags.'
     mycelium.artefact('markdown', 'Notes', ['n'])
-    expect((await importAll()).problems).toEqual([])
+    const again = await importAll()
+    expect(problemsOf(again)).toEqual([])
+    expect(problemsOf(again, 'pages')).toEqual([])
 
     expect(await listed(`/api/artefacts/${tides.id}`)).toMatchObject({
       title: 'Tides',
@@ -332,12 +283,14 @@ describe('importing again', () => {
     tides.title = 'Tides'
     notes.title = 'Older notes'
     page.body = 'Push two tags.'
-    const { problems } = await importAll()
+    const again = await importAll()
 
-    expect(problems.map(({ title, reason }) => `${title}: ${reason}`).toSorted()).toEqual([
-      'Older notes: It was deleted here',
-      'Releasing: It was changed here since the last import',
-      'Tides: It was changed here since the last import',
+    expect(problemsOf(again)).toEqual([
+      { title: 'Tides', reason: 'It was changed here since the last import' },
+      { title: 'Older notes', reason: 'It was deleted here' },
+    ])
+    expect(problemsOf(again, 'pages')).toEqual([
+      { title: 'Releasing', reason: 'It was changed here since the last import' },
     ])
     expect((await listed('/api/artefacts'))[0].title).toBe('My tides')
   })
@@ -345,24 +298,19 @@ describe('importing again', () => {
 
 it('lets Mycelium be changed again when the import fails, and can be tried again', async () => {
   mycelium.artefact('markdown', 'Tide table', ['# Tides'])
-  await read()
-  mycelium.artefact('markdown', 'Added since', ['# Later'])
   mycelium.isFailing = true
 
-  await sam.post('/api/import').expect(202)
+  await start().expect(202)
   await vi.waitFor(async () => expect((await status()).error).toContain('Mycelium answered with an error'))
 
   expect(mycelium.freezes).toEqual([true, false])
   mycelium.isFailing = false
-  await sam.post('/api/import').expect(202)
-  await reaches('done')
-  expect(await listed('/api/artefacts')).toHaveLength(2)
+  await importAll()
+  expect(await listed('/api/artefacts')).toHaveLength(1)
 })
 
-describe('an import that Mycelium starts', () => {
-  const start = () => sam.post('/api/import/mycelium', { token: TOKEN })
-
-  it('needs no second sign-in, and counts each kind', async () => {
+describe('while it runs and after', () => {
+  it('counts each kind', async () => {
     const page = { layer: null, position: 0 }
     mycelium.exported.collections.push({
       id: 'instructions',
@@ -376,7 +324,7 @@ describe('an import that Mycelium starts', () => {
     mycelium.artefact('markdown', 'Tide table', ['# Tides'], { public: true })
     mycelium.artefact('drawing', 'Old sketch', ['{"elements":'])
 
-    expect((await start().expect(202)).body).toMatchObject({ state: 'importing', signInUrl: null })
+    expect((await start().expect(202)).body).toEqual({ state: 'importing', kinds: null, error: null })
     await reaches('done')
 
     expect(await status()).toMatchObject({
@@ -420,7 +368,7 @@ describe('an import that Mycelium starts', () => {
     await start().expect(202)
     await reaches('done')
 
-    expect((await status()).problems).toEqual([])
+    expect(problemsOf(await status(), 'instructions')).toEqual([])
     const pages = (await listed('/api/pages')).filter((page: { title: string }) => page.title === 'Tides')
     expect(pages).toHaveLength(1)
     expect(await listed(`/api/pages/${pages[0].id}/versions`)).toHaveLength(2)
@@ -447,7 +395,7 @@ describe('an import that Mycelium starts', () => {
 
     await start().expect(202)
     await reaches('done')
-    expect((await status()).problems).toEqual([])
+    expect(problemsOf(await status())).toEqual([])
     expect(await listed('/api/artefacts')).toHaveLength(8)
   })
 
@@ -495,12 +443,10 @@ describe('an import that Mycelium starts', () => {
   })
 })
 
-it('is not offered when the server has no Mycelium', async () => {
+it('is refused when the server has no Mycelium', async () => {
   const other = await createTestApp()
   const alex = await other.person('Alex')
 
-  expect((await alex.get('/api/settings').expect(200)).body.canImport).toBe(false)
-  await alex.post('/api/import/sign-in').expect(409)
   await alex.post('/api/import/mycelium', { token: TOKEN }).expect(409)
   await other.close()
 })

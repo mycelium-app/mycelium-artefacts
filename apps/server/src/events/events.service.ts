@@ -4,7 +4,7 @@ import { filter, map, type Observable, Subject } from 'rxjs'
 export type Change =
   | { type: 'artefact' | 'page' | 'collection'; id: string; version?: number; deleted?: true }
   | { type: 'comments' | 'suggestions' | 'data'; id: string }
-  | { type: 'import' | 'groups' | 'connections' | 'access' | 'requests' | 'stars' | 'settings' }
+  | { type: 'groups' | 'connections' | 'access' | 'requests' | 'stars' | 'settings' }
 
 @Injectable()
 export class EventsService {

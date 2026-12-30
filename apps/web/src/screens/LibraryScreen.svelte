@@ -70,14 +70,9 @@
   {#if phone.current}<Header {title} />{/if}
   <div class="nothing">
     <h1>Nothing here yet</h1>
-    <div class="ways">
-      {#if library.settings?.canImport}
-        <a class="button plain" href={router.to('/import')}>Import from Mycelium</a>
-      {/if}
-      <Menu label="New" items={newItems()} width={220} class="button main">
-        New<Icon name="down" size={14} />
-      </Menu>
-    </div>
+    <Menu label="New" items={newItems()} width={220} class="button main">
+      New<Icon name="down" size={14} />
+    </Menu>
   </div>
 {:else}
   <Header {title}>
@@ -127,13 +122,6 @@
     justify-items: center;
     gap: 18px;
     padding: 0 16px 60px;
-  }
-
-  .ways {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
   }
 
   h1 {

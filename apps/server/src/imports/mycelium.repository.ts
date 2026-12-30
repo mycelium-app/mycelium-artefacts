@@ -6,49 +6,9 @@ import { CONFIG, type Config } from '../config/config.js'
 import { MYCELIUM_TIMEOUT_MS } from '../constants.js'
 import { type MyceliumExport, myceliumExport } from './imports.schemas.js'
 
-const device = z.object({
-  device_code: z.string(),
-  verification_uri_complete: z.url(),
-  interval: z.number().positive(),
-})
-const token = z.object({ token: z.string().min(1) })
-const refusal = z.object({ error: z.string().optional(), message: z.string().optional() })
-
-export type DeviceCode = z.infer<typeof device>
-
 @Injectable()
 export class MyceliumRepository {
   constructor(@Inject(CONFIG) private readonly config: Config) {}
-
-  async startSignIn(): Promise<DeviceCode> {
-    const response = await this.send('POST', 'device', {
-      body: {
-        kind: 'export',
-        label: 'Artefacts',
-        hostname: new URL(this.config.origin).host,
-        os: '',
-        arch: '',
-      },
-    })
-
-    return this.answer(response, device)
-  }
-
-  async tokenFor({ device_code }: DeviceCode): Promise<string | undefined> {
-    const response = await this.send('POST', 'device/token', { body: { device_code } })
-
-    if (response.status === 400) {
-      const { error, message } = refusal.parse(await response.json())
-
-      if (error === 'authorization_pending') {
-        return undefined
-      }
-
-      throw unavailable('mycelium_refused', message ?? 'Mycelium refused to sign in.')
-    }
-
-    return (await this.answer(response, token)).token
-  }
 
   async read(accessToken: string): Promise<MyceliumExport> {
     return this.answer(await this.send('GET', 'export', { accessToken }), myceliumExport)
@@ -98,15 +58,15 @@ export class MyceliumRepository {
   }
 
   private send(
-    method: 'GET' | 'POST' | 'PUT',
+    method: 'GET' | 'PUT',
     path: string,
-    { body, accessToken }: { body?: object; accessToken?: string },
+    { body, accessToken }: { body?: object; accessToken: string },
   ): Promise<Response> {
     return fetch(`${this.config.myceliumUrl}/api/v1/${path}`, {
       method,
       headers: {
         ...(body ? { 'Content-Type': 'application/json' } : {}),
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        Authorization: `Bearer ${accessToken}`,
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
       redirect: 'error',
