@@ -4,7 +4,12 @@ import { z, ZodError } from 'zod'
 
 import { Problem } from '../common/problem.js'
 import { ConnectionsService } from '../connections/connections.service.js'
-import { CALL_META_KEY } from '../constants.js'
+import {
+  APP_GROUPS_PATH,
+  CALL_META_KEY,
+  INSTRUCTIONS_EXTENSION,
+  LIVE_INSTRUCTIONS_PATH,
+} from '../constants.js'
 import { ArtefactTools } from './artefact-tools.js'
 import { PageTools } from './page-tools.js'
 import type { Tool } from './tool.js'
@@ -43,7 +48,17 @@ export class McpService {
   private serverFor(authInfo: AuthInfo | undefined): Server {
     const server = new Server(
       { name: 'mycelium-artefacts', title: 'Artefacts', version: '1.0.0' },
-      { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
+      {
+        capabilities: {
+          tools: {},
+          extensions: {
+            [INSTRUCTIONS_EXTENSION]: {
+              addresses: { groups: APP_GROUPS_PATH, live: LIVE_INSTRUCTIONS_PATH },
+            },
+          },
+        },
+        instructions: INSTRUCTIONS,
+      },
     )
 
     server.setRequestHandler('tools/list', () => ({

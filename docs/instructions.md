@@ -12,6 +12,24 @@ A person changes instructions like any page. An agent needs access to the page, 
 
 A page that is added or moved below another page of the Swarm collection gets its own access. It starts as a copy of the access it would have followed, with "can edit" lowered to "can suggest", so a person accepts every change an agent makes to a role. A person can change that access afterwards.
 
+## Finding the addresses
+
+The MCP server at `/mcp` declares both addresses in its capabilities, in the answers to `initialize` and `server/discover`. An app uses them only when they are declared:
+
+```json
+{
+  "extensions": {
+    "mycelium/instructions": {
+      "addresses": { "groups": "/api/connected-app/groups", "live": "/api/live/instructions" }
+    }
+  }
+}
+```
+
+A path belongs to the origin of the MCP address. `groups` takes the groups of the app, see [signed-calls.md](signed-calls.md), and `live` is the socket below. Every connection gets the declaration, but both addresses need the token of a connection for all groups.
+
+Before a sign-in, `/.well-known/oauth-protected-resource` has `"mycelium/extensions": ["mycelium/instructions"]`, so an app can offer to connect all its groups.
+
 ## Following them
 
 The app opens a WebSocket to `/api/live/instructions` on the origin of Artefacts, with `Authorization: Bearer <token>`. The token is the one of its connection for all groups, see [signed-calls.md](signed-calls.md). Another token gets 401.

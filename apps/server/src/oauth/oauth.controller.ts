@@ -17,7 +17,7 @@ import { CurrentPerson, type Person, Public } from '../auth/actor.js'
 import { bearerOf } from '../auth/credentials.js'
 import { forbidden } from '../common/problem.js'
 import { CONFIG, type Config } from '../config/config.js'
-import { MCP_PATH, RESOURCE_METADATA_PATH } from '../constants.js'
+import { INSTRUCTIONS_EXTENSION, MCP_PATH, RESOURCE_METADATA_PATH } from '../constants.js'
 import {
   type Authorization,
   authorization,
@@ -47,6 +47,7 @@ export class OauthController {
       resource_name: 'Artefacts',
       authorization_servers: [this.config.origin],
       bearer_methods_supported: ['header'],
+      'mycelium/extensions': [INSTRUCTIONS_EXTENSION],
     }
   }
 

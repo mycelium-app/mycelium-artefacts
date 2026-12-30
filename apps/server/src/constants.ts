@@ -11,6 +11,7 @@ export const CLOCK_TOLERANCE_SECONDS = 5
 export const MCP_PATH = '/mcp'
 export const APP_GROUPS_PATH = '/api/connected-app/groups'
 export const CALL_META_KEY = 'mycelium/call'
+export const INSTRUCTIONS_EXTENSION = 'mycelium/instructions'
 
 export const DATABASE_TIMEOUT_MS = 1000
 export const RETRY_FIRST_MS = 500
@@ -34,6 +35,7 @@ export const PAGE_FRAGMENT = 'page'
 export const PAGE_SAVE_DELAY_MS = 1000
 export const PAGE_VERSION_MINUTES = 15
 export const LIVE_PATH = '/api/live'
+export const LIVE_INSTRUCTIONS_PATH = `${LIVE_PATH}/instructions`
 export const ALL_GROUPS_LAYER = 'all_groups'
 export const GROUP_LAYER = 'group:'
 export const DECISIONS_DAYS = 7

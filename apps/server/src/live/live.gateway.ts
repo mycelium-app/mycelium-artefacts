@@ -22,6 +22,7 @@ import {
   FORWARDED_HOST_HEADER,
   GONE_CODE,
   LIVE_CHECK_MS,
+  LIVE_INSTRUCTIONS_PATH,
   LIVE_PATH,
   MOST_JSON_BYTES,
   SESSION_COOKIE,
@@ -64,7 +65,7 @@ export class LiveGateway implements OnApplicationBootstrap, BeforeApplicationShu
     const { pathname } = new URL(request.url ?? '/', this.config.origin)
     const pageId = new RegExp(`^${LIVE_PATH}/pages/([0-9a-f-]{36})$`).exec(pathname)?.[1]
 
-    const isInstructions = pathname === `${LIVE_PATH}/instructions`
+    const isInstructions = pathname === LIVE_INSTRUCTIONS_PATH
 
     const isForSite = request.headers[FORWARDED_HOST_HEADER] !== undefined
 

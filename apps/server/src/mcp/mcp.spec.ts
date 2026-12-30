@@ -2,6 +2,7 @@ import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import request from 'supertest'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { CALL_META_KEY } from '../constants.js'
@@ -70,6 +71,49 @@ it('describes every tool with its arguments', async () => {
   ])
   expect(tools[0]?.inputSchema).toMatchObject({ type: 'object', required: ['kind', 'title'] })
 })
+
+it.each([
+  ['initialize', '2025-06-18', {}],
+  [
+    'server/discover',
+    '2026-07-28',
+    {
+      'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+      'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1.0.0' },
+      'io.modelcontextprotocol/clientCapabilities': {},
+    },
+  ],
+])(
+  'declares where an app sends its groups and follows the instructions, in %s',
+  async (method, version, _meta) => {
+    const web = { access: 'group', name: 'Phone', groupId: work }
+    const { token } = (await sam.post('/api/connections', web).expect(201)).body
+    const clientInfo = { name: 'test', version: '1.0.0' }
+
+    const answer = await request(test.server)
+      .post('/mcp')
+      .set('Accept', 'application/json, text/event-stream')
+      .set('Authorization', `Bearer ${token}`)
+      .set('MCP-Protocol-Version', version)
+      .set('Mcp-Method', method)
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method,
+        params: { protocolVersion: version, capabilities: {}, clientInfo, _meta },
+      })
+
+    const { result } = JSON.parse(answer.text.slice(answer.text.indexOf('{')))
+    expect(result.capabilities).toMatchObject({
+      tools: {},
+      extensions: {
+        'mycelium/instructions': {
+          addresses: { groups: '/api/connected-app/groups', live: '/api/live/instructions' },
+        },
+      },
+    })
+  },
+)
 
 describe('artefacts', () => {
   it('are made, found, read and changed', async () => {

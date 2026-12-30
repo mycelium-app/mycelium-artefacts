@@ -85,7 +85,11 @@ it('leads an app from the MCP address to the place to sign in', async () => {
   const resource = await request(test.server).get(new URL(metadata).pathname).expect(200)
   const server = await request(test.server).get('/.well-known/oauth-authorization-server').expect(200)
 
-  expect(resource.body).toMatchObject({ resource: `${ORIGIN}/mcp`, authorization_servers: [ORIGIN] })
+  expect(resource.body).toMatchObject({
+    resource: `${ORIGIN}/mcp`,
+    authorization_servers: [ORIGIN],
+    'mycelium/extensions': ['mycelium/instructions'],
+  })
   expect(server.body).toMatchObject({ issuer: ORIGIN, authorization_endpoint: `${ORIGIN}/oauth/authorize` })
 })
 
