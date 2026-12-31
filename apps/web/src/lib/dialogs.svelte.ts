@@ -1,3 +1,5 @@
+import type { VersionRule } from './wire'
+
 type OpenDialog =
   | { kind: 'group'; id?: string }
   | { kind: 'remove-group' | 'match-groups' | 'disconnect'; id: string }
@@ -6,6 +8,13 @@ type OpenDialog =
   | { kind: 'place-page'; id?: string }
   | { kind: 'place-artefact'; id: string }
   | { kind: 'delete'; target: 'artefact' | 'page' | 'collection'; id: string }
+  | { kind: 'keep-versions'; place: 'settings'; rule: VersionRule }
+  | {
+      kind: 'keep-versions'
+      place: 'artefact' | 'page'
+      id: string
+      rule: VersionRule | null
+    }
 
 class Dialogs {
   current = $state.raw<OpenDialog>()

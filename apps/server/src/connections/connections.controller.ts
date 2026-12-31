@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common'
 
 import { CurrentPerson, type Person, Public } from '../auth/actor.js'
-import { bearerOf } from '../auth/credentials.js'
+import { bearerOf, refuseApps } from '../auth/credentials.js'
 import {
   type AppGroups,
   appGroups,
@@ -32,8 +32,11 @@ export class ConnectionsController {
   @Post('connections')
   create(
     @CurrentPerson() person: Person,
+    @Headers('authorization') authorization: string | undefined,
     @Body({ schema: newConnection }) body: NewConnection,
   ): Promise<Connection & { token: string | null }> {
+    refuseApps(authorization, 'An app cannot connect another app. Connect it in the browser.')
+
     return this.connections.create(person.ownerId, body)
   }
 

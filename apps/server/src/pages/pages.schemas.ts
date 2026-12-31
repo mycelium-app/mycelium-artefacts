@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { requiredText, withoutNul } from '../common/text.js'
 import type { AuthorKind } from '../db/schema.js'
+import type { VersionRule } from '../retention/retention.schemas.js'
 
 const title = requiredText(300, 'Enter a title.', 'Title must be 300 characters or fewer.')
 
@@ -39,6 +40,7 @@ export type PageSummary = {
   title: string
   position: number
   version: number
+  versionsToKeep: VersionRule | null
   followsCollection: boolean
   isReadOnly: boolean
   isInstructions: boolean

@@ -1,10 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common'
 
 import { DB, type Db } from '../db/database.js'
+import type { VersionRule } from '../retention/retention.schemas.js'
 import type { Appearance } from '../settings/settings.schemas.js'
 import type { Person } from './actor.js'
 
-type PersonSettings = { appearance: Appearance; designSystemId: string | null }
+type PersonSettings = {
+  appearance: Appearance
+  designSystemId: string | null
+  versionsToKeep: VersionRule
+}
 
 @Injectable()
 export class PeopleRepository {
@@ -24,7 +29,7 @@ export class PeopleRepository {
   settings(id: string): Promise<PersonSettings> {
     return this.db
       .selectFrom('users')
-      .select(['appearance', 'designSystemId'])
+      .select(['appearance', 'designSystemId', 'versionsToKeep'])
       .where('id', '=', id)
       .executeTakeFirstOrThrow()
   }
@@ -39,6 +44,8 @@ export class PeopleRepository {
         appearance: change.appearance ?? column.ref('appearance'),
         designSystemId:
           change.designSystemId === undefined ? column.ref('designSystemId') : change.designSystemId,
+        versionsToKeep:
+          change.versionsToKeep === undefined ? column.ref('versionsToKeep') : change.versionsToKeep,
       }))
       .where('id', '=', id)
       .execute()

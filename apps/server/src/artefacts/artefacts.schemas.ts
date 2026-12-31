@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { requiredText, withoutNul } from '../common/text.js'
 import type { AuthorKind } from '../db/schema.js'
+import type { VersionRule } from '../retention/retention.schemas.js'
 
 const title = requiredText(200, 'Enter a title.', 'Title must be 200 characters or fewer.')
 const note = z
@@ -82,6 +83,7 @@ export type Artefact = {
   followsCollection: boolean
   groupIds: string[]
   designSystemId: string | null
+  versionsToKeep: VersionRule | null
   address: string | null
   isPublic: boolean
   isStarred: boolean

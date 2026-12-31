@@ -7,7 +7,7 @@ import { Inject, Injectable } from '@nestjs/common'
 import { ArtefactsService } from '../artefacts/artefacts.service.js'
 import type { Actor } from '../auth/actor.js'
 import { Slots } from '../common/slots.js'
-import { badRequest, Problem, unavailable } from '../common/problem.js'
+import { badRequest, notFound, Problem, unavailable } from '../common/problem.js'
 import { CONFIG, type Config } from '../config/config.js'
 import { MOST_TYPST_ATTEMPTS, MOST_TYPST_BYTES, MOST_TYPST_COMPILES, TYPST_TIMEOUT_MS } from '../constants.js'
 
@@ -77,9 +77,19 @@ export class TypstService {
       throw badRequest('not_typst', 'This is not a Typst document.')
     }
 
+    const existing = new Set((await this.artefacts.versions(actor, id)).map((each) => each.version))
+
+    if (!existing.has(newest)) {
+      throw notFound('That version')
+    }
+
     let diagnostics: Diagnostic[] = []
 
     for (let version = newest; version > Math.max(0, newest - MOST_TYPST_ATTEMPTS); version -= 1) {
+      if (!existing.has(version)) {
+        continue
+      }
+
       const { body } = await this.artefacts.content(actor, id, version)
       const compiled = await this.compile(body, format)
 

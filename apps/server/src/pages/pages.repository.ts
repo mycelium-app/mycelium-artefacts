@@ -85,6 +85,7 @@ export class PagesRepository {
         'page.title',
         'page.position',
         'page.version',
+        'page.versionsToKeep',
         'addresses.name as address',
         'page.editedByKind',
         'page.editedByName',

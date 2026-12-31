@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
-import type { Insertable, Selectable } from 'kysely'
+import { type Insertable, type Selectable, sql } from 'kysely'
 
-import { MYCELIUM_NETWORK } from '../constants.js'
+import { LAST_USED_ACCURACY_MS, MYCELIUM_CLIENT_ID, MYCELIUM_NETWORK } from '../constants.js'
 import { DB, type Db } from '../db/database.js'
 import type { Database } from '../db/schema.js'
 
@@ -60,9 +60,35 @@ export class ConnectionsRepository {
   }
 
   async saveNetwork(connection: Insertable<Database['connections']>, personTokenHash: string): Promise<void> {
-    const { ownerId, name, clientId, tokenHash, publicKey } = connection
+    const { ownerId, name, clientId, network, tokenHash, publicKey } = connection
 
     await this.db.transaction().execute(async (transaction) => {
+      await transaction
+        .updateTable('connections')
+        .set({ clientId })
+        .where('id', '=', ({ selectFrom }) =>
+          selectFrom('connections as made')
+            .select('made.id')
+            .where('made.ownerId', '=', ownerId)
+            .where('made.network', '=', network ?? '')
+            .where('made.clientId', 'is', null)
+            .orderBy('made.lastUsedAt', (order) => order.desc().nullsLast())
+            .orderBy('made.createdAt', 'desc')
+            .limit(1),
+        )
+        .where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom('connections as signedIn')
+                .select('signedIn.id')
+                .where('signedIn.ownerId', '=', ownerId)
+                .where('signedIn.network', '=', network ?? '')
+                .where('signedIn.clientId', '=', clientId ?? ''),
+            ),
+          ),
+        )
+        .execute()
+
       const { id } = await transaction
         .insertInto('connections')
         .values(connection)
@@ -95,25 +121,76 @@ export class ConnectionsRepository {
   }
 
   async use(tokenHash: string, now: Date): Promise<(ConnectionRow & { ownerName: string }) | undefined> {
-    return this.db
-      .updateTable('connections')
-      .from('users')
-      .set({ lastUsedAt: now })
-      .whereRef('users.id', '=', 'connections.ownerId')
+    const connection = await this.db
+      .selectFrom('connections')
+      .innerJoin('users', 'users.id', 'connections.ownerId')
+      .selectAll('connections')
+      .select('users.name as ownerName')
       .where('tokenHash', '=', tokenHash)
-      .returningAll('connections')
-      .returning('users.name as ownerName')
       .executeTakeFirst()
+    const lastUsedAt = connection?.lastUsedAt?.getTime() ?? 0
+
+    if (connection && now.getTime() - lastUsedAt >= LAST_USED_ACCURACY_MS) {
+      await this.withoutDiskWait((db) =>
+        db.updateTable('connections').set({ lastUsedAt: now }).where('id', '=', connection.id).execute(),
+      )
+    }
+
+    return connection
   }
 
   async delete(ownerId: string, id: string): Promise<boolean> {
-    const deleted = await this.db
-      .deleteFrom('connections')
-      .where('ownerId', '=', ownerId)
-      .where('id', '=', id)
-      .executeTakeFirst()
+    const deleted = await this.db.transaction().execute(async (transaction) => {
+      const connection = await transaction
+        .deleteFrom('connections')
+        .where('ownerId', '=', ownerId)
+        .where('id', '=', id)
+        .returningAll()
+        .executeTakeFirst()
+      await this.releaseChats(transaction, connection)
 
-    return deleted.numDeletedRows > 0n
+      return connection
+    })
+
+    return deleted !== undefined
+  }
+
+  async deleteWithToken(tokenHash: string): Promise<string | undefined> {
+    const deleted = await this.db.transaction().execute(async (transaction) => {
+      const connection = await transaction
+        .deleteFrom('connections')
+        .where('id', '=', ({ selectFrom }) =>
+          selectFrom('connections as held')
+            .select(({ fn }) => fn.coalesce('held.partOf', 'held.id').as('id'))
+            .where('held.tokenHash', '=', tokenHash),
+        )
+        .returningAll()
+        .executeTakeFirst()
+      await this.releaseChats(transaction, connection)
+
+      return connection
+    })
+
+    return deleted?.ownerId
+  }
+
+  private async releaseChats(db: Db, connection: ConnectionRow | undefined): Promise<void> {
+    if (connection?.clientId !== MYCELIUM_CLIENT_ID || !connection.network) {
+      return
+    }
+
+    await db
+      .updateTable('chats')
+      .set({ network: MYCELIUM_NETWORK })
+      .where('ownerId', '=', connection.ownerId)
+      .where('network', '=', connection.network)
+      .where('externalId', 'not in', ({ selectFrom }) =>
+        selectFrom('chats as released')
+          .select('released.externalId')
+          .where('released.ownerId', '=', connection.ownerId)
+          .where('released.network', '=', MYCELIUM_NETWORK),
+      )
+      .execute()
   }
 
   async replaceGroups(
@@ -185,12 +262,44 @@ export class ConnectionsRepository {
     externalId: string
     name: string
   }): Promise<string> {
+    const known = await this.db
+      .selectFrom('chats')
+      .select(['id', 'name'])
+      .where('ownerId', '=', chat.ownerId)
+      .where('network', '=', chat.network)
+      .where('externalId', '=', chat.externalId)
+      .executeTakeFirst()
+
+    if (known?.name === chat.name) {
+      return known.id
+    }
+
     const imported = await this.db
       .updateTable('chats')
       .set({ network: chat.network, name: chat.name })
-      .where('ownerId', '=', chat.ownerId)
-      .where('network', '=', MYCELIUM_NETWORK)
-      .where('externalId', '=', chat.externalId)
+      .where('id', '=', ({ selectFrom }) =>
+        selectFrom('chats as held')
+          .select('held.id')
+          .where('held.ownerId', '=', chat.ownerId)
+          .where('held.externalId', '=', chat.externalId)
+          .where(({ eb, or, selectFrom: from }) =>
+            or([
+              eb('held.network', '=', MYCELIUM_NETWORK),
+              eb(
+                'held.network',
+                'in',
+                from('connections')
+                  .select('connections.network')
+                  .where('connections.ownerId', '=', chat.ownerId)
+                  .where('connections.clientId', '=', MYCELIUM_CLIENT_ID)
+                  .where('connections.network', 'is not', null)
+                  .$narrowType<{ network: string }>(),
+              ),
+            ]),
+          )
+          .orderBy(({ eb }) => eb('held.network', '=', MYCELIUM_NETWORK))
+          .limit(1),
+      )
       .where(({ not, exists, selectFrom }) =>
         not(
           exists(
@@ -222,14 +331,23 @@ export class ConnectionsRepository {
   }
 
   async recordCall(call: { keyId: string; callId: string; expiresAt: Date }, now: Date): Promise<boolean> {
-    await this.db.deleteFrom('usedCalls').where('expiresAt', '<', now).execute()
-
-    const recorded = await this.db
-      .insertInto('usedCalls')
-      .values(call)
-      .onConflict((existing) => existing.doNothing())
-      .executeTakeFirst()
+    const recorded = await this.withoutDiskWait((db) =>
+      db
+        .with('expired', (query) => query.deleteFrom('usedCalls').where('expiresAt', '<', now))
+        .insertInto('usedCalls')
+        .values(call)
+        .onConflict((existing) => existing.doNothing())
+        .executeTakeFirst(),
+    )
 
     return (recorded.numInsertedOrUpdatedRows ?? 0n) > 0n
+  }
+
+  private withoutDiskWait<Result>(work: (db: Db) => Promise<Result>): Promise<Result> {
+    return this.db.transaction().execute(async (transaction) => {
+      await sql`set local synchronous_commit = off`.execute(transaction)
+
+      return work(transaction)
+    })
   }
 }

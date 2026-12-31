@@ -53,6 +53,8 @@ export const tokenRequest = z.object({
   code_verifier: z.string().default(''),
 })
 
+export const revocationRequest = z.object({ token: z.string().min(1) })
+
 export type Registration = z.infer<typeof registration>
 export type Authorization = z.infer<typeof authorization>
 export type AuthorizationAnswer = z.infer<typeof authorizationAnswer>
@@ -65,4 +67,5 @@ export type AuthorizationDetails = {
   returnsTo: string
   actsAs: 'agent' | 'person'
   groupId: string | null
+  forAllGroups: boolean
 }

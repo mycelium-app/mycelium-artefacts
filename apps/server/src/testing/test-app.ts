@@ -17,6 +17,7 @@ import { AuthService } from '../auth/auth.service.js'
 import { PeopleRepository } from '../auth/people.repository.js'
 import { BootService } from '../boot/boot.service.js'
 import { CLOCK, type Clock, systemClock } from '../common/clock.js'
+import { PAUSE } from '../common/pause.js'
 import { CONFIG, loadConfig } from '../config/config.js'
 import { SESSION_COOKIE } from '../constants.js'
 import { DB, type Db } from '../db/database.js'
@@ -83,6 +84,8 @@ export async function createTestApp(
     .useValue(config)
     .overrideProvider(CLOCK)
     .useValue(hasRealClock ? systemClock : clock)
+    .overrideProvider(PAUSE)
+    .useValue(() => Promise.resolve())
     .compile()
   const app = module.createNestApplication<NestExpressApplication>({ logger: ['error', 'fatal'] })
   setUp(app)

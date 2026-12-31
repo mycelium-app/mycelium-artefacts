@@ -5,10 +5,14 @@ import { z, ZodError } from 'zod'
 import { Problem } from '../common/problem.js'
 import { ConnectionsService } from '../connections/connections.service.js'
 import {
+  API_PATH,
   APP_GROUPS_PATH,
   CALL_META_KEY,
   INSTRUCTIONS_EXTENSION,
   LIVE_INSTRUCTIONS_PATH,
+  LIVE_PATH,
+  PERSON_EXTENSION,
+  SETTINGS_PATH,
 } from '../constants.js'
 import { ArtefactTools } from './artefact-tools.js'
 import { PageTools } from './page-tools.js'
@@ -54,6 +58,9 @@ export class McpService {
           extensions: {
             [INSTRUCTIONS_EXTENSION]: {
               addresses: { groups: APP_GROUPS_PATH, live: LIVE_INSTRUCTIONS_PATH },
+            },
+            [PERSON_EXTENSION]: {
+              addresses: { api: API_PATH, live: LIVE_PATH, match_groups: SETTINGS_PATH },
             },
           },
         },

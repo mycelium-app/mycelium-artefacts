@@ -5,7 +5,7 @@ import express, { Router } from 'express'
 
 import { pdfViewer } from '../rendering/pdf-viewer.js'
 
-const SERVER_PATHS = /^\/(api|mcp|healthz|readyz|\.well-known|oauth\/(register|token))(\/|$)/
+const SERVER_PATHS = /^\/(api|mcp|healthz|readyz|\.well-known|oauth\/(register|revoke|token))(\/|$)/
 const APP_POLICY =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 

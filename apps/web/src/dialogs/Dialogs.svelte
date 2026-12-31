@@ -5,6 +5,7 @@
   import DeleteDialog from './DeleteDialog.svelte'
   import DisconnectDialog from './DisconnectDialog.svelte'
   import GroupDialog from './GroupDialog.svelte'
+  import KeepVersionsDialog from './KeepVersionsDialog.svelte'
   import MatchGroupsDialog from './MatchGroupsDialog.svelte'
   import PlaceDialog from './PlaceDialog.svelte'
   import RemoveGroupDialog from './RemoveGroupDialog.svelte'
@@ -27,6 +28,12 @@
       <MatchGroupsDialog id={dialog.id} />
     {:else if dialog.kind === 'disconnect'}
       <DisconnectDialog id={dialog.id} />
+    {:else if dialog.kind === 'keep-versions'}
+      {#if dialog.place === 'settings'}
+        <KeepVersionsDialog place="settings" rule={dialog.rule} />
+      {:else}
+        <KeepVersionsDialog place={dialog.place} id={dialog.id} rule={dialog.rule} />
+      {/if}
     {:else}
       <PlaceDialog kind={dialog.kind} id={dialog.id} />
     {/if}

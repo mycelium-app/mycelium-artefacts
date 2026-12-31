@@ -13,6 +13,7 @@ const reader = `group_id uuid references groups (id) on delete cascade,
   chat_id uuid references chats (id) on delete cascade,
   check (num_nonnulls(group_id, chat_id) = 1)`
 const digest = (name: string) => `${name} text not null check (${name} ~ '^[0-9a-f]{64}$')`
+const ruleValues = `'all', 'days_30', 'days_7', 'days_3', 'newest_50', 'newest_20'`
 
 const initial = `
 create type access_level as enum ('none', 'view', 'suggest', 'edit');
@@ -359,6 +360,36 @@ alter table suggestions
 create index suggestions_connection on suggestions (connection_id, decided_at);
 `
 
+const quickPageLevel = `
+create or replace function page_level(page uuid, reader uuid) returns access_level language sql stable as $$
+  with target as materialized (
+    select p.collection_id, page_access_root(p.id) as root from pages p where p.id = page
+  )
+  select coalesce((
+    select held.level
+    from target
+    join grants held on coalesce(held.group_id, held.chat_id) = reader
+      and case when target.root is null then held.collection_id = target.collection_id else held.page_id = target.root end
+  ), 'none')
+$$;
+`
+
+const versionsToKeep = `
+alter table users
+  add column versions_to_keep text not null default 'all' check (versions_to_keep in (${ruleValues}));
+
+alter table artefacts
+  add column versions_to_keep text check (versions_to_keep in (${ruleValues}));
+
+alter table pages
+  add column versions_to_keep text check (versions_to_keep in (${ruleValues}));
+
+create table unused_files (
+  sha256 text primary key,
+  since timestamptz not null
+);
+`
+
 export const migrations: Record<string, Migration> = {
   '0001_initial': {
     async up(db: Kysely<unknown>) {
@@ -368,6 +399,16 @@ export const migrations: Record<string, Migration> = {
   '0002_mycelium': {
     async up(db: Kysely<unknown>) {
       await sql.raw(mycelium).execute(db)
+    },
+  },
+  '0003_quick_page_level': {
+    async up(db: Kysely<unknown>) {
+      await sql.raw(quickPageLevel).execute(db)
+    },
+  },
+  '0004_versions_to_keep': {
+    async up(db: Kysely<unknown>) {
+      await sql.raw(versionsToKeep).execute(db)
     },
   },
 }

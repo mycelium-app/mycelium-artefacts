@@ -15,8 +15,8 @@ async function freePort(): Promise<number> {
   return port
 }
 
-const { MYCELIUM_URL, PAGES_DOMAIN, BROWSER_URL, PORT } = process.env
-const passedOn = Object.entries({ MYCELIUM_URL, PAGES_DOMAIN, BROWSER_URL }).filter(
+const { MYCELIUM_URL, PAGES_DOMAIN, BROWSER_URL, WEB_DIR, PORT } = process.env
+const passedOn = Object.entries({ MYCELIUM_URL, PAGES_DOMAIN, BROWSER_URL, WEB_DIR }).filter(
   (entry): entry is [string, string] => entry[1] !== undefined,
 )
 const port = Number(PORT) || (await freePort())

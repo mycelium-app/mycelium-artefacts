@@ -28,11 +28,11 @@ The MCP server at `/mcp` declares both addresses in its capabilities, in the ans
 
 A path belongs to the origin of the MCP address. `groups` takes the groups of the app, see [signed-calls.md](signed-calls.md), and `live` is the socket below. Every connection gets the declaration, but both addresses need the token of a connection for all groups.
 
-Before a sign-in, `/.well-known/oauth-protected-resource` has `"mycelium/extensions": ["mycelium/instructions"]`, so an app can offer to connect all its groups.
+Before a sign-in, `/.well-known/oauth-protected-resource` names `mycelium/instructions` in `mycelium/extensions`, so an app can offer to connect all its groups.
 
 ## Following them
 
-The app opens a WebSocket to `/api/live/instructions` on the origin of Artefacts, with `Authorization: Bearer <token>`. The token is the one of its connection for all groups, see [signed-calls.md](signed-calls.md). Another token gets 401.
+The app opens a WebSocket to `/api/live/instructions` on the origin of Artefacts, with `Authorization: Bearer <token>`. The token is the one of its connection for all groups, see [signed-calls.md](signed-calls.md). A token for one group or for a person gets 403, and an unknown one 401.
 
 Artefacts sends everything when the socket opens, and everything again after each change:
 

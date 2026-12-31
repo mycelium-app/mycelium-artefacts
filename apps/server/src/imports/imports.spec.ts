@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ArtefactsService } from '../artefacts/artefacts.service.js'
 import { ConnectionsService } from '../connections/connections.service.js'
+import { DB, type Db } from '../db/database.js'
 import { NETWORK, PUBLIC_KEY, signCall } from '../testing/signing.js'
 import { createTestApp, type TestApp, type TestPerson } from '../testing/test-app.js'
 import { TestMycelium, TOKEN } from '../testing/test-mycelium.js'
@@ -208,6 +209,93 @@ describe('an import', () => {
   })
 })
 
+describe('a chat of a connected Mycelium', () => {
+  const MYCELIUM = 'mycelium-of-sam'
+  const RUNTIME = { access: 'all_groups', name: 'Runtime', network: NETWORK, publicKey: PUBLIC_KEY }
+  let trip: { id: string }
+  let tokens: { person: string; network: string }
+
+  const connect = (person: TestPerson, clientId: string, network: string) =>
+    test.app.get(ConnectionsService).signInNetwork(person.ownerId, {
+      clientId,
+      name: clientId,
+      network,
+      publicKey: PUBLIC_KEY,
+    })
+
+  const opened = async (token: string, network: string) => {
+    const call = { tool: 'read', args: {} }
+    const signature = await signCall({
+      ...call,
+      network,
+      now: test.clock.now(),
+      group: null,
+      chat: 'chat-1',
+    })
+    const agent = await test.app.get(ConnectionsService).agentOf(token, { ...call, signature })
+
+    return (await test.app.get(ArtefactsService).list(agent)).map(({ id }) => id)
+  }
+
+  const runtimeOf = async (person: TestPerson): Promise<string> =>
+    (await person.post('/api/connections', RUNTIME).expect(201)).body.token
+
+  beforeEach(async () => {
+    mycelium.exported.chats = [{ id: 'chat-1', title: 'Plan the trip' }]
+    trip = mycelium.artefact('markdown', 'Trip', ['Boat'], {
+      access: [{ chat_id: 'chat-1', level: 'edit' }],
+    })
+    tokens = await connect(sam, 'mycelium', MYCELIUM)
+    await importAll()
+  })
+
+  it('keeps its access when it moves to another app of the same person', async () => {
+    const runtime = await runtimeOf(sam)
+
+    expect(await opened(runtime, NETWORK)).toEqual([trip.id])
+    expect(await opened(runtime, NETWORK)).toEqual([trip.id])
+  })
+
+  it('keeps its access when Mycelium itself used it before the move', async () => {
+    expect(await opened(tokens.network, MYCELIUM)).toEqual([trip.id])
+
+    expect(await opened(await runtimeOf(sam), NETWORK)).toEqual([trip.id])
+  })
+
+  it('keeps its access when Mycelium signed out before the move', async () => {
+    await test.app.get(ConnectionsService).revoke(tokens.person)
+
+    expect(await opened(await runtimeOf(sam), NETWORK)).toEqual([trip.id])
+  })
+
+  it('keeps its access when Mycelium was disconnected and connects again', async () => {
+    const [{ id }] = await listed('/api/connections')
+    await sam.delete(`/api/connections/${id}`).expect(204)
+
+    const { network: token } = await connect(sam, 'mycelium', MYCELIUM)
+
+    expect(await opened(token, MYCELIUM)).toEqual([trip.id])
+  })
+
+  it('gives nothing to an app of another person that names the same chat', async () => {
+    const alex = await test.person('Alex')
+    await connect(alex, 'mycelium', MYCELIUM)
+
+    expect(await opened(await runtimeOf(alex), NETWORK)).toEqual([])
+    expect(await opened(tokens.network, MYCELIUM)).toEqual([trip.id])
+  })
+
+  it('gives nothing to an app that names a chat of an app other than Mycelium', async () => {
+    const runtime = await runtimeOf(sam)
+    expect(await opened(runtime, NETWORK)).toEqual([trip.id])
+
+    const { network: other } = await connect(sam, 'workspaces', 'atlas')
+
+    expect(await opened(other, 'atlas')).toEqual([])
+    expect(await opened(runtime, NETWORK)).toEqual([trip.id])
+  })
+})
+
 describe('what cannot be imported', () => {
   it('is listed with the reason, and the rest is imported', async () => {
     const damaged = mycelium.artefact('drawing', 'Old sketch.excalidraw', ['{"elements":'])
@@ -243,6 +331,122 @@ describe('what cannot be imported', () => {
     expect((await listed('/api/artefacts')).map((each: { title: string }) => each.title).toSorted()).toEqual([
       'Mine',
       'Private tides',
+    ])
+  })
+})
+
+describe('an artefact with a long history', () => {
+  const contents = Array.from({ length: 25 }, (_, index) => `# Edit ${index + 1}`)
+
+  it('brings its newest 20 versions with their numbers, and says how many stayed in Mycelium', async () => {
+    const tides = mycelium.artefact('markdown', 'Tide table', contents)
+    mycelium.artefact('markdown', 'Notes', ['# Notes'])
+
+    const imported = await importAll()
+
+    expect(problemsOf(imported)).toEqual([])
+    expect(imported.olderVersionsLeft).toBe(5)
+    expect(mycelium.filesRead).toHaveLength(21)
+    expect((await listed(`/api/artefacts/${tides.id}`)).latestVersion).toBe(25)
+    const versions = await listed(`/api/artefacts/${tides.id}/versions`)
+    expect(versions.map(({ version }: { version: number }) => version)).toEqual(
+      Array.from({ length: 20 }, (_, index) => 25 - index),
+    )
+
+    for (const version of [6, 15, 25]) {
+      const shown = await sam.get(`/api/artefacts/${tides.id}/versions/${version}/content`).expect(200)
+      expect(shown.text).toBe(`# Edit ${version}`)
+    }
+  })
+
+  it('is not read again when nothing changed', async () => {
+    mycelium.artefact('markdown', 'Tide table', contents)
+    await importAll()
+    mycelium.filesRead.length = 0
+
+    expect(problemsOf(await importAll())).toEqual([])
+    expect(mycelium.filesRead).toEqual([])
+  })
+
+  it('is read at most six files at a time, together with the others', async () => {
+    let release = () => {}
+    mycelium.delay = new Promise((resolve) => (release = resolve))
+    mycelium.artefact('markdown', 'Tide table', contents)
+    mycelium.artefact(
+      'markdown',
+      'Harbour log',
+      contents.map((content) => `${content} of the log`),
+    )
+
+    await start().expect(202)
+    await vi.waitFor(() => expect(mycelium.filesRead).toHaveLength(6))
+    release()
+    await reaches('done')
+
+    expect(mycelium.mostFilesAtOnce).toBe(6)
+  })
+
+  it('reads an artboard that several versions share once', async () => {
+    const html = mycelium.file('<h1>Failed deliveries</h1>')
+    const design = (name: string) =>
+      JSON.stringify({
+        pages: [{ id: 'p1', items: [{ id: 'a1', type: 'artboard', name, html_sha256: html }] }],
+      })
+    mycelium.artefact('design', 'Webhook screens', ['One', 'Two', 'Three'].map(design))
+
+    expect(problemsOf(await importAll())).toEqual([])
+    expect(mycelium.filesRead.filter((sha256) => sha256 === html)).toHaveLength(1)
+  })
+})
+
+describe('an artefact that is here without a record of its import', () => {
+  const forget = (id: string) =>
+    test.app.get<Db>(DB).deleteFrom('importedItems').where('sourceId', '=', id).execute()
+
+  it('is recognised and recorded without reading a file', async () => {
+    const tides = mycelium.artefact('markdown', 'Tide table', ['# One', '# Two'], {
+      data: [{ key: 'votes', value: 2, updated_at: '2026-11-05T09:00:00Z' }],
+    })
+    await importAll()
+    await forget(tides.id)
+    mycelium.filesRead.length = 0
+
+    expect(problemsOf(await importAll())).toEqual([])
+    expect(mycelium.filesRead).toEqual([])
+    expect(await listed(`/api/artefacts/${tides.id}/versions`)).toHaveLength(2)
+
+    tides.title = 'Tides'
+    expect(problemsOf(await importAll())).toEqual([])
+    expect((await listed(`/api/artefacts/${tides.id}`)).title).toBe('Tides')
+  })
+
+  it('is refused when it was changed here', async () => {
+    const tides = mycelium.artefact('markdown', 'Tide table', ['# One'])
+    await importAll()
+    await forget(tides.id)
+    await sam.patch(`/api/artefacts/${tides.id}`, { title: 'My tides' }).expect(200)
+
+    expect(problemsOf(await importAll())).toEqual([
+      { title: 'Tide table', reason: 'Its ID is already used here' },
+    ])
+    expect((await listed(`/api/artefacts/${tides.id}`)).title).toBe('My tides')
+  })
+
+  it('is refused when its ID belongs to something else here', async () => {
+    const { body: mine } = await sam
+      .post('/api/artefacts', { kind: 'markdown', title: 'Tide table', content: '# Mine' })
+      .expect(201)
+    const alex = await test.person('Alex')
+    const { body: theirs } = await alex
+      .post('/api/artefacts', { kind: 'markdown', title: 'Boats', content: '# Boats' })
+      .expect(201)
+    mycelium.artefact('markdown', 'Tide table', ['# Mine'], { id: mine.id })
+    mycelium.artefact('markdown', 'Boats', ['# Boats'], { id: theirs.id })
+
+    const reason = 'Its ID is already used here'
+    expect(problemsOf(await importAll())).toEqual([
+      { title: 'Tide table', reason },
+      { title: 'Boats', reason },
     ])
   })
 })
@@ -324,7 +528,12 @@ describe('while it runs and after', () => {
     mycelium.artefact('markdown', 'Tide table', ['# Tides'], { public: true })
     mycelium.artefact('drawing', 'Old sketch', ['{"elements":'])
 
-    expect((await start().expect(202)).body).toEqual({ state: 'importing', kinds: null, error: null })
+    expect((await start().expect(202)).body).toEqual({
+      state: 'importing',
+      kinds: null,
+      olderVersionsLeft: 0,
+      error: null,
+    })
     await reaches('done')
 
     expect(await status()).toMatchObject({
@@ -397,6 +606,35 @@ describe('while it runs and after', () => {
     await reaches('done')
     expect(problemsOf(await status())).toEqual([])
     expect(await listed('/api/artefacts')).toHaveLength(8)
+  })
+
+  it('carries on after Mycelium refused the token halfway through an artefact, with every version once', async () => {
+    const kit = mycelium.artefact('design_system', 'Harbour kit', ['{"colors":[]}'])
+    const contents = ['# One', '# Two', '# Three', '# Four']
+    const tides = mycelium.artefact('markdown', 'Tide table', contents)
+    mycelium.filesUntilTokenIsRefused = 3
+
+    await start().expect(202)
+    await vi.waitFor(async () =>
+      expect(await status()).toMatchObject({
+        state: 'signed_out',
+        error: 'Mycelium no longer allows this import. Start it again.',
+      }),
+    )
+    expect((await listed('/api/artefacts')).map(({ id }: { id: string }) => id)).toEqual([kit.id])
+
+    mycelium.filesUntilTokenIsRefused = Infinity
+    expect(problemsOf(await importAll())).toEqual([])
+
+    expect(await listed('/api/artefacts')).toHaveLength(2)
+    expect(await listed(`/api/artefacts/${kit.id}/versions`)).toHaveLength(1)
+    const versions = await listed(`/api/artefacts/${tides.id}/versions`)
+    expect(versions.map(({ version }: { version: number }) => version)).toEqual([4, 3, 2, 1])
+
+    for (const [index, content] of contents.entries()) {
+      const shown = await sam.get(`/api/artefacts/${tides.id}/versions/${index + 1}/content`).expect(200)
+      expect(shown.text).toBe(content)
+    }
   })
 
   it('says why it failed, once Mycelium can be changed again', async () => {

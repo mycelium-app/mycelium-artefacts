@@ -128,8 +128,31 @@ function markEmbeds({ tokens }: StateCore): void {
   }
 }
 
+function leaveColonsOutOfAddresses({ tokens, Token }: StateCore): void {
+  for (const { children } of tokens) {
+    children?.forEach((link, index) => {
+      const address = children[index + 1]
+      const isBare = link.type === 'link_open' && link.markup === 'linkify'
+      const colons = /:+$/.exec(address?.content ?? '')?.[0]
+
+      if (!isBare || !colons || !address) {
+        return
+      }
+
+      const withoutColons = (text: string) => text.slice(0, -colons.length)
+      address.content = withoutColons(address.content)
+      link.attrSet('href', withoutColons(String(link.attrGet('href') ?? '')))
+
+      const after = new Token('text', '', 0)
+      after.content = colons
+      children.splice(index + 3, 0, after)
+    })
+  }
+}
+
 const tokenizer = new MarkdownIt({ html: false, linkify: true })
 tokenizer.linkify.set({ fuzzyLink: false, fuzzyEmail: false })
+tokenizer.core.ruler.push('colons', leaveColonsOutOfAddresses)
 tokenizer.core.ruler.push('notes', markNotes)
 tokenizer.core.ruler.push('tasks', markTasks)
 tokenizer.core.ruler.push('embeds', markEmbeds)
@@ -198,13 +221,15 @@ const { nodes, marks } = defaultMarkdownSerializer
 function isBareAddress(mark: Mark, parent: Node, index: number): boolean {
   const { href, title } = mark.attrs
   const [node, next] = [parent.child(index), parent.maybeChild(index + 1)]
+  const isLast = index + 2 >= parent.childCount
+  const endsAddress = isLast ? /^(?:[\s)]|[,.:;!?]+(?:\s|$))/ : /^(?:[\s)]|[,.:;!?]+\s)/
 
   return (
     !title &&
     /^https?:\/\/[\w./~?=&%#:+@-]*[\w/]$/.test(href) &&
     node.text === href &&
     node.marks.length === 1 &&
-    (!next || (next.isText && /^[\s),]/.test(next.text ?? '') && next.marks.length === 0))
+    (!next || (next.isText && endsAddress.test(next.text ?? '') && next.marks.length === 0))
   )
 }
 

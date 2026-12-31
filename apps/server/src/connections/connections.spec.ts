@@ -1,6 +1,7 @@
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 
+import { sql } from 'kysely'
 import request from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -119,7 +120,7 @@ describe('a connection that acts as the person', () => {
     const socket = await test.openSocket('/api/live', { authorization: `Bearer ${token}` })
     const [, response] = await once(socket, 'unexpected-response')
 
-    expect(response.statusCode).toBe(401)
+    expect(response.statusCode).toBe(403)
   })
 })
 
@@ -180,6 +181,72 @@ describe('a connection for all groups', () => {
     expect(first).toMatchObject({ kind: 'chat' })
     expect(await readerIn('chat-1')).toEqual(first)
     expect(await readerIn('chat-2')).not.toEqual(first)
+  })
+
+  it('answers a call while another one holds the connection and the chat', async () => {
+    const { id, token } = await allGroups()
+    const read = async () => {
+      const signature = await signCall({ tool: 'read', args, now: test.clock.now(), group: null })
+
+      return connections.agentOf(token, { tool: 'read', args, signature })
+    }
+    const first = await read()
+
+    await test.db.transaction().execute(async (other) => {
+      await other.selectFrom('connections').select('id').where('id', '=', id).forUpdate().execute()
+      await other
+        .selectFrom('chats')
+        .select('id')
+        .where('id', '=', first.reader?.id ?? '')
+        .forUpdate()
+        .execute()
+
+      expect(await read()).toEqual(first)
+    })
+  })
+
+  it('does not make a call wait until the disk has written its records', async () => {
+    const { token } = await allGroups()
+    await sql`
+      create function refuse_disk_wait() returns trigger language plpgsql as $$
+      begin
+        if current_setting('synchronous_commit') <> 'off' then
+          raise exception 'This write waits for the disk';
+        end if;
+        return new;
+      end $$
+    `.execute(test.db)
+    await sql`
+      create trigger refuse_disk_wait before insert on used_calls
+      for each row execute function refuse_disk_wait()
+    `.execute(test.db)
+    await sql`
+      create trigger refuse_disk_wait before update on connections
+      for each row execute function refuse_disk_wait()
+    `.execute(test.db)
+    test.clock.advance(60)
+
+    const signature = await signCall({ tool: 'read', args, now: test.clock.now(), group: null })
+    const agent = await connections.agentOf(token, { tool: 'read', args, signature })
+    await sql`drop function refuse_disk_wait cascade`.execute(test.db)
+
+    expect(agent).toMatchObject({ chatId: 'chat-1' })
+  })
+
+  it('shows when it was last used, to the minute', async () => {
+    const { token } = await allGroups()
+    const lastUsed = async () => {
+      await connections.authenticate(token)
+      const listed = await sam.get('/api/connections').expect(200)
+
+      return listed.body[0].lastUsedAt
+    }
+
+    const first = await lastUsed()
+    test.clock.advance(59)
+    expect(await lastUsed()).toBe(first)
+    test.clock.advance(1)
+    expect(await lastUsed()).toBe(test.clock.now().toISOString())
   })
 
   it('refuses the same signed call twice', async () => {

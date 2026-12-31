@@ -83,7 +83,11 @@
           />
         </Field>
       {/if}
-      <p>It can see and change everything {reach} can. You can disconnect it in Settings.</p>
+      <p>
+        It can see and change everything {reach} can.
+        {#if details.forAllGroups}Its agents see only what you give them access to.{/if}
+        You can disconnect it in Settings.
+      </p>
       <p class="small">Signed in as {library.person?.name}. You go back to {details.returnsTo}.</p>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="actions">

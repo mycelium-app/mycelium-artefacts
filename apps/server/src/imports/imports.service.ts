@@ -11,9 +11,16 @@ import { normalised, searchableText } from '../artefacts/kinds.js'
 import type { Person, Reader } from '../auth/actor.js'
 import { eachOf } from '../common/each-of.js'
 import { conflict, Problem, unavailable } from '../common/problem.js'
+import { Slots } from '../common/slots.js'
 import { CONFIG, type Config } from '../config/config.js'
 import { ConnectionsRepository } from '../connections/connections.repository.js'
-import { GROUP_LAYER, IMPORT_FILES_AT_ONCE, MYCELIUM_CLIENT_ID, MYCELIUM_NETWORK } from '../constants.js'
+import {
+  GROUP_LAYER,
+  IMPORT_FILES_AT_ONCE,
+  MOST_IMPORTED_VERSIONS,
+  MYCELIUM_CLIENT_ID,
+  MYCELIUM_NETWORK,
+} from '../constants.js'
 import { EventsService } from '../events/events.service.js'
 import { documentOf, LivePages } from '../pages/live-pages.js'
 import {
@@ -21,6 +28,7 @@ import {
   type Grant,
   type ImportedItem,
   ImportsRepository,
+  type SavedArtefact,
 } from './imports.repository.js'
 import type {
   ExportedAccess,
@@ -53,10 +61,11 @@ type Places = { groups: Map<string, string>; chats: Map<string, string>; ids: Ma
 
 class CannotImport extends Error {}
 
-const FORGOTTEN: ImportStatus = { state: 'signed_out', kinds: null, error: null }
+const FORGOTTEN: ImportStatus = { state: 'signed_out', kinds: null, olderVersionsLeft: 0, error: null }
 
 const hashOf = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const authorOf = ({ kind, name }: ExportedAuthor) => ({ authorKind: kind, authorName: name })
+const titleOf = ({ title }: { title: string }) => title.slice(0, 300) || 'Untitled'
 const localIdFor = (sourceId: string) => (z.uuid().safeParse(sourceId).success ? sourceId : randomUUID())
 
 function parentsFirst(pages: ExportedPage[]): ExportedPage[] {
@@ -69,9 +78,40 @@ function parentsFirst(pages: ExportedPage[]): ExportedPage[] {
   return inside(null)
 }
 
+function isSame(here: SavedArtefact, source: ExportedArtefact): boolean {
+  const factsOf = (
+    artefact: Pick<SavedArtefact, 'kind' | 'title' | 'latestVersion'>,
+    [createdAt, updatedAt]: Date[],
+    comments: SavedArtefact['comments'],
+    data: SavedArtefact['data'],
+  ) =>
+    JSON.stringify([
+      artefact.kind,
+      artefact.title,
+      artefact.latestVersion,
+      createdAt,
+      updatedAt,
+      comments.map(({ id, resolved }) => `${id} ${resolved}`).toSorted(),
+      data.map(({ key, updatedAt: changedAt }) => `${changedAt.toISOString()} ${key}`).toSorted(),
+    ])
+  const created = new Map(source.versions.map((version) => [version.version, version.created_at.getTime()]))
+
+  return (
+    here.versions.every(({ version, createdAt }) => created.get(version) === createdAt.getTime()) &&
+    factsOf(here, [here.createdAt, here.updatedAt], here.comments, here.data) ===
+      factsOf(
+        { kind: source.kind, title: titleOf(source), latestVersion: source.versions.at(-1)!.version },
+        [source.created_at, source.updated_at],
+        source.comments,
+        source.data.map(({ key, updated_at: updatedAt }) => ({ key, updatedAt })),
+      )
+  )
+}
+
 @Injectable()
 export class ImportsService {
   private readonly runs = new Map<string, Run>()
+  private readonly slots = new Slots(IMPORT_FILES_AT_ONCE)
   private readonly logger = new Logger('Import')
 
   constructor(
@@ -97,6 +137,10 @@ export class ImportsService {
     return {
       state,
       error,
+      olderVersionsLeft: (found?.artefacts ?? []).reduce(
+        (left, { versions }) => left + Math.max(0, versions.length - MOST_IMPORTED_VERSIONS),
+        0,
+      ),
       kinds: found
         ? {
             artefacts: this.kindOf(run, found.artefacts),
@@ -298,7 +342,7 @@ export class ImportsService {
     const plan = await this.planFor(known, 'page', page)
 
     if (plan !== 'keep') {
-      const title = page.title.slice(0, 300) || 'Untitled'
+      const title = titleOf(page)
       const body = toMarkdown(parseMarkdown(page.body))
       const author = authorOf(page.author)
       const groupId =
@@ -308,7 +352,7 @@ export class ImportsService {
       const earlier = page.versions.map((version, index) => ({
         ...authorOf(version.author),
         version: index + 1,
-        title: version.title.slice(0, 300) || 'Untitled',
+        title: titleOf(version),
         body: version.body,
         sealed: true,
         createdAt: version.created_at,
@@ -372,10 +416,17 @@ export class ImportsService {
     places: Places,
   ): Promise<void> {
     const { ownerId } = run.person
-    const { id, kind, title, design_system_id: systemId } = artefact
+    const { id, kind, design_system_id: systemId } = artefact
+    const sourceHash = hashOf(artefact)
+    const unrecorded = known.has(`artefact:${id}`) ? undefined : await this.imports.artefact(ownerId, id)
+
+    if (unrecorded && isSame(unrecorded, artefact)) {
+      await this.imports.record({ ownerId, kind: 'artefact', sourceId: id, localId: id, sourceHash })
+
+      return
+    }
 
     if ((await this.planFor(known, 'artefact', artefact)) !== 'keep') {
-      const sourceHash = hashOf(artefact)
       const content = await this.contentOf(run, artefact)
       const hasSystem = systemId !== null && (await this.imports.stateOf('artefact', systemId)) !== undefined
 
@@ -387,7 +438,7 @@ export class ImportsService {
           ownerId,
           collectionId: null,
           kind,
-          title: title.slice(0, 300) || 'Untitled',
+          title: titleOf(artefact),
           latestVersion: artefact.versions.at(-1)!.version,
           ownAccess: true,
           designSystemId: hasSystem ? systemId : null,
@@ -487,21 +538,22 @@ export class ImportsService {
   }
 
   private async contentOf(run: Run, { kind, versions }: ExportedArtefact): Promise<Content> {
-    const artboards = new Set<string>()
+    const newest = versions.slice(-MOST_IMPORTED_VERSIONS)
+    const latest = newest.at(-1)
     const saved: Content['versions'] = []
-    const latest = versions.at(-1)
+    const artboards = new Map<string, boolean>()
     let text = ''
 
-    for (const version of versions) {
+    await eachOf([...newest.entries()], IMPORT_FILES_AT_ONCE, async ([index, version]) => {
       const isLatest = version === latest
       const raw = await this.fileOf(run, version.sha256, isLatest)
-      const bytes = await this.stored(run, kind, raw, isLatest, artboards)
+      const bytes = await this.stored(kind, raw, isLatest, artboards)
 
       if (isLatest) {
         text = searchableText(kind, bytes)
       }
 
-      saved.push({
+      saved[index] = {
         ...authorOf(version.author),
         version: version.version,
         mediaType: version.media_type,
@@ -510,18 +562,23 @@ export class ImportsService {
         note: version.note,
         thumbnailSha256: null,
         createdAt: version.created_at,
-      })
-    }
+      }
+    })
 
-    return { versions: saved, artboards: [...artboards], text }
+    await eachOf([...artboards], IMPORT_FILES_AT_ONCE, async ([sha256, isInLatest]) => {
+      if (!(await this.files.has(sha256))) {
+        await this.files.save(await this.fileOf(run, sha256, isInLatest))
+      }
+    })
+
+    return { versions: saved, artboards: [...artboards.keys()], text }
   }
 
   private async stored(
-    run: Run,
     kind: ExportedArtefact['kind'],
     raw: Buffer,
     isLatest: boolean,
-    artboards: Set<string>,
+    artboards: Map<string, boolean>,
   ): Promise<Buffer> {
     if (kind !== 'design') {
       try {
@@ -535,19 +592,15 @@ export class ImportsService {
       }
     }
 
-    const { design, added, kept } = split(parseDesign(raw))
+    const { design, added } = split(parseDesign(raw))
 
     for (const html of added.values()) {
       await this.files.save(html)
     }
 
-    for (const sha256 of kept.keys()) {
-      if (!(await this.files.has(sha256))) {
-        await this.files.save(await this.fileOf(run, sha256, isLatest))
-      }
+    for (const sha256 of artboardHashes(design)) {
+      artboards.set(sha256, isLatest || artboards.get(sha256) === true)
     }
-
-    artboardHashes(design).forEach((sha256) => artboards.add(sha256))
 
     return added.size > 0 ? Buffer.from(JSON.stringify(design)) : raw
   }
@@ -557,7 +610,7 @@ export class ImportsService {
       return this.files.read(sha256)
     }
 
-    const content = await this.mycelium.file(run.token, sha256)
+    const content = await this.slots.run(() => this.mycelium.file(run.token, sha256))
     const which = isLatest ? 'The file' : 'An earlier version'
 
     if (!content) {

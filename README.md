@@ -28,7 +28,7 @@ mise run check
 mise run test
 ```
 
-`mise run test-server` starts the real server with an empty database for the tests of another app. It prints one line of JSON with its `url` and the session `cookie` of an invented person, and stops on SIGTERM. It passes on `MYCELIUM_URL`, `PAGES_DOMAIN`, `BROWSER_URL` and `PORT`, and uses the Postgres at `TEST_DATABASE_ADMIN_URL`, or the one that `db:up` starts.
+`mise run test-server` starts the real server with an empty database for the tests of another app. It prints one line of JSON with its `url` and the session `cookie` of an invented person, and stops on SIGTERM. It passes on `MYCELIUM_URL`, `PAGES_DOMAIN`, `BROWSER_URL`, `WEB_DIR` and `PORT`, and uses the Postgres at `TEST_DATABASE_ADMIN_URL`, or the one that `db:up` starts. With the full path of a built `apps/web/dist` as `WEB_DIR` it also serves the app, where a browser is signed in as another invented person.
 
 The browser tests need a Chromium: `pnpm --filter @artefacts/web exec playwright-core install chromium-headless-shell`.
 

@@ -1,3 +1,6 @@
+import { once } from 'node:events'
+import { type AddressInfo, connect } from 'node:net'
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { AccessService } from '../access/access.service.js'
@@ -5,7 +8,7 @@ import type { Agent, Reader } from '../auth/actor.js'
 import { ConnectionsRepository } from '../connections/connections.repository.js'
 import type { Change } from '../events/events.service.js'
 import { EventsService } from '../events/events.service.js'
-import { createTestApp, type TestApp, type TestPerson } from '../testing/test-app.js'
+import { createTestApp, ORIGIN, type TestApp, type TestPerson } from '../testing/test-app.js'
 import { ArtefactsService } from './artefacts.service.js'
 
 let test: TestApp
@@ -99,6 +102,44 @@ describe('making artefacts', () => {
       { id, kind, title: 'Login screens', latestVersion: 1, groupIds: [], isPublic: false },
     ])
     await sam.get(`/api/artefacts/${id}/versions/1/content`).expect(200)
+  })
+
+  it('answers an upload that is too large', async () => {
+    const refused = await sam
+      .post('/api/artefacts/upload?title=Film&mediaType=video/mp4')
+      .type('application/octet-stream')
+      .send(Buffer.alloc(60 * 1024 * 1024))
+      .expect(413)
+
+    expect(refused.body.code).toBe('too_large')
+  })
+
+  it('saves nothing of an upload that breaks off', async () => {
+    if (!test.server.listening) {
+      await once(test.server.listen(0), 'listening')
+    }
+
+    const { port } = test.server.address() as AddressInfo
+    const upload = connect(port, '127.0.0.1')
+    const received = once(test.server, 'request')
+    upload.write(
+      [
+        'POST /api/artefacts/upload?title=Half&mediaType=text/plain HTTP/1.1',
+        'Host: artefacts.test',
+        `Origin: ${ORIGIN}`,
+        `Cookie: ${sam.cookie}`,
+        'Content-Type: application/octet-stream',
+        'Content-Length: 100',
+        '',
+        'only the first part',
+      ].join('\r\n'),
+    )
+    const [, response] = await received
+    const ended = once(response, 'close')
+    upload.destroy()
+    await ended
+
+    expect((await sam.get('/api/artefacts').expect(200)).body).toEqual([])
   })
 
   it('keeps an uploaded file as it is, and serves it where its scripts cannot run', async () => {

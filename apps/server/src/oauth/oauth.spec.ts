@@ -88,9 +88,19 @@ it('leads an app from the MCP address to the place to sign in', async () => {
   expect(resource.body).toMatchObject({
     resource: `${ORIGIN}/mcp`,
     authorization_servers: [ORIGIN],
-    'mycelium/extensions': ['mycelium/instructions'],
+    'mycelium/extensions': ['mycelium/instructions', 'mycelium/person'],
+    'mycelium/person': {
+      api: 'mycelium.artefacts',
+      client_id: 'runtime',
+      deletes_matches: true,
+      removed_at: 'Settings, Connected apps',
+    },
   })
-  expect(server.body).toMatchObject({ issuer: ORIGIN, authorization_endpoint: `${ORIGIN}/oauth/authorize` })
+  expect(server.body).toMatchObject({
+    issuer: ORIGIN,
+    authorization_endpoint: `${ORIGIN}/oauth/authorize`,
+    revocation_endpoint: `${ORIGIN}/oauth/revoke`,
+  })
 })
 
 it('signs an app in to the group a person allows', async () => {
@@ -102,6 +112,7 @@ it('signs an app in to the group a person allows', async () => {
     returnsTo: 'assistant.example.com',
     actsAs: 'agent',
     groupId: null,
+    forAllGroups: false,
   })
 
   const { body } = await sam
@@ -137,7 +148,7 @@ it('completes the connection a person already added in Settings', async () => {
   ])
 })
 
-it('gives a token once, only to the app that asked, and only for a minute', async () => {
+it('gives a token once, only to the app that asked, and only for ten minutes', async () => {
   const used = await allow()
   await exchange(used).expect(200)
   await exchange(used).expect(400)
@@ -145,8 +156,12 @@ it('gives a token once, only to the app that asked, and only for a minute', asyn
   await exchange(await allow(), { code_verifier: 'another-verifier' }).expect(400)
   await exchange(await allow(), { client_id: await register('Other', RETURN) }).expect(400)
 
+  const pasted = await allow()
+  test.clock.advance(599)
+  await exchange(pasted).expect(200)
+
   const late = await allow()
-  test.clock.advance(61)
+  test.clock.advance(601)
   const answer = await exchange(late).expect(400)
   expect(answer.body.error).toBe('invalid_grant')
 })
@@ -211,6 +226,7 @@ describe('Workspaces', () => {
       returnsTo: 'Workspaces on atlas',
       actsAs: 'person',
       groupId: null,
+      forAllGroups: false,
     })
 
     const groups = await request(test.server)
@@ -317,5 +333,10 @@ describe('Workspaces', () => {
       .send({ request: signIn, allow: true })
       .expect(403)
     await sam.post('/api/connections', { access: 'person', name: 'Workspaces' }).expect(400)
+    await request(test.server)
+      .post('/api/connections')
+      .set(headers)
+      .send({ access: 'group', name: 'Another', groupId: home })
+      .expect(403)
   })
 })

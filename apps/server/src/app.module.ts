@@ -24,6 +24,7 @@ import { CommentsController } from './comments/comments.controller.js'
 import { CommentsRepository } from './comments/comments.repository.js'
 import { CommentsService } from './comments/comments.service.js'
 import { CLOCK, systemClock } from './common/clock.js'
+import { PAUSE, realPause } from './common/pause.js'
 import { ProblemFilter } from './common/problem.filter.js'
 import { createValidationPipe } from './common/validation.js'
 import { CONFIG, type Config, loadConfig } from './config/config.js'
@@ -61,6 +62,9 @@ import { DashboardsService } from './rendering/dashboards.service.js'
 import { SnapshotsService } from './rendering/snapshots.service.js'
 import { TypstController } from './rendering/typst.controller.js'
 import { TypstService } from './rendering/typst.service.js'
+import { RetentionController } from './retention/retention.controller.js'
+import { RetentionRepository } from './retention/retention.repository.js'
+import { RetentionService } from './retention/retention.service.js'
 import { SearchController } from './search/search.controller.js'
 import { SearchRepository } from './search/search.repository.js'
 import { SearchService } from './search/search.service.js'
@@ -97,10 +101,12 @@ import { SuggestionsService } from './suggestions/suggestions.service.js'
     TypstController,
     SettingsController,
     ImportsController,
+    RetentionController,
   ],
   providers: [
     { provide: CONFIG, useFactory: () => loadConfig(process.env) },
     { provide: CLOCK, useValue: systemClock },
+    { provide: PAUSE, useValue: realPause },
     { provide: DB, useFactory: (config: Config) => createDb(config.databaseUrl), inject: [CONFIG] },
     { provide: MIGRATIONS, useValue: migrations },
     { provide: APP_FILTER, useClass: ProblemFilter },
@@ -154,6 +160,8 @@ import { SuggestionsService } from './suggestions/suggestions.service.js'
     MyceliumGroups,
     ImportsRepository,
     ImportsService,
+    RetentionRepository,
+    RetentionService,
   ],
 })
 export class AppModule {}

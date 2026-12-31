@@ -25,7 +25,7 @@ export class McpController {
       'WWW-Authenticate',
       `Bearer resource_metadata="${this.config.origin}${RESOURCE_METADATA_PATH}"`,
     )
-    await this.connections.authenticate(token)
+    await this.connections.authenticateAgent(token)
     response.removeHeader('WWW-Authenticate')
 
     const headers = Object.entries(request.headers).flatMap(([name, value]) =>

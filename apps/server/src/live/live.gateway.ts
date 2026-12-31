@@ -1,4 +1,4 @@
-import type { IncomingMessage, Server } from 'node:http'
+import { type IncomingMessage, type Server, STATUS_CODES } from 'node:http'
 import type { Duplex } from 'node:stream'
 
 import {
@@ -52,7 +52,9 @@ export class LiveGateway implements OnApplicationBootstrap, BeforeApplicationShu
     const server = this.host.httpAdapter.getHttpServer() as Server
     server.on('upgrade', (request: IncomingMessage, stream: Duplex, head: Buffer) => {
       stream.on('error', () => stream.destroy())
-      this.accept(request, stream, head).catch(() => refuse(stream, 503, 'Service Unavailable'))
+      this.accept(request, stream, head).catch((error: unknown) =>
+        refuse(stream, error instanceof Problem ? error.getStatus() : 503),
+      )
     })
   }
 
@@ -70,7 +72,7 @@ export class LiveGateway implements OnApplicationBootstrap, BeforeApplicationShu
     const isForSite = request.headers[FORWARDED_HOST_HEADER] !== undefined
 
     if (isForSite || (pathname !== LIVE_PATH && !pageId && !isInstructions)) {
-      refuse(stream, 404, 'Not Found')
+      refuse(stream, 404)
 
       return
     }
@@ -84,19 +86,17 @@ export class LiveGateway implements OnApplicationBootstrap, BeforeApplicationShu
     }
 
     if (!bearer && request.headers.origin !== new URL(this.config.origin).origin) {
-      refuse(stream, 403, 'Forbidden')
+      refuse(stream, 403)
 
       return
     }
 
     const findPerson = () =>
-      bearer
-        ? unlessRefused(this.connections.personOf(bearer))
-        : this.auth.personOf(cookieOf(request, SESSION_COOKIE) ?? '')
+      bearer ? this.connections.personOf(bearer) : this.auth.personOf(cookieOf(request, SESSION_COOKIE) ?? '')
     const person = await findPerson()
 
     if (!person) {
-      refuse(stream, 401, 'Unauthorized')
+      refuse(stream, 401)
 
       return
     }
@@ -104,7 +104,7 @@ export class LiveGateway implements OnApplicationBootstrap, BeforeApplicationShu
     const isReadOnly = pageId ? await this.pages.isReadOnly(person, pageId).catch(() => undefined) : false
 
     if (isReadOnly === undefined) {
-      refuse(stream, 404, 'Not Found')
+      refuse(stream, 404)
 
       return
     }
@@ -126,14 +126,8 @@ export class LiveGateway implements OnApplicationBootstrap, BeforeApplicationShu
     head: Buffer,
     token: string,
   ): Promise<void> {
-    const findFollower = () => unlessRefused(this.connections.followerOf(token))
+    const findFollower = () => this.connections.followerOf(token)
     const follower = await findFollower()
-
-    if (!follower) {
-      refuse(stream, 401, 'Unauthorized')
-
-      return
-    }
 
     this.sockets.handleUpgrade(request, stream, head, (socket) => {
       this.keepSignedIn(socket, follower, findFollower)
@@ -157,7 +151,7 @@ export class LiveGateway implements OnApplicationBootstrap, BeforeApplicationShu
   ): void {
     let isAlive = true
     const closeIfSignedOut = () => {
-      findHolder().then(
+      unlessRefused(findHolder()).then(
         (holder) => holder ?? socket.close(SIGNED_OUT_CODE),
         () => undefined,
       )
@@ -189,7 +183,7 @@ export class LiveGateway implements OnApplicationBootstrap, BeforeApplicationShu
   }
 }
 
-async function unlessRefused<Holder>(found: Promise<Holder>): Promise<Holder | undefined> {
+async function unlessRefused<Holder>(found: Promise<Holder | undefined>): Promise<Holder | undefined> {
   try {
     return await found
   } catch (error) {
@@ -201,6 +195,6 @@ async function unlessRefused<Holder>(found: Promise<Holder>): Promise<Holder | u
   }
 }
 
-function refuse(stream: Duplex, status: number, reason: string): void {
-  stream.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
+function refuse(stream: Duplex, status: number): void {
+  stream.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
 }

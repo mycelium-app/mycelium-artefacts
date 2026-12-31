@@ -18,6 +18,10 @@ import type {
   PageSummary as ServerPageSummary,
   PageVersion as ServerPageVersion,
 } from '@artefacts/server/pages/pages.schemas'
+import type {
+  RuleCount as ServerRuleCount,
+  VersionRule as ServerVersionRule,
+} from '@artefacts/server/retention/retention.schemas'
 import type { SearchHit as ServerSearchHit } from '@artefacts/server/search/search.schemas'
 import type { Settings as ServerSettings } from '@artefacts/server/settings/settings.schemas'
 import type { Suggestion as ServerSuggestion } from '@artefacts/server/suggestions/suggestions.schemas'
@@ -48,7 +52,9 @@ export type Group = Wire<ServerGroup>
 export type Page = Wire<ServerPage>
 export type PageSummary = Wire<ServerPageSummary>
 export type PageVersion = Wire<ServerPageVersion>
+export type RuleCount = Wire<ServerRuleCount>
 export type Saved = Wire<ServerSaved>
 export type SearchHit = Wire<ServerSearchHit>
 export type Settings = ServerSettings
+export type VersionRule = ServerVersionRule
 export type Suggestion = Wire<ServerSuggestion>

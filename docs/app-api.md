@@ -10,7 +10,7 @@ All addresses are on the origin of the Artefacts service. IDs are UUIDs and time
 
 The app sends `Authorization: Bearer <token>` with every request. The token belongs to a connection that acts as the person: it can do everything the person can, so keep it where agents cannot read it.
 
-Only the built-in clients `workspaces` and `mycelium` get a connection that acts as the person. `mycelium` differs in what [Mycelium](#mycelium) describes. `workspaces` signs in through the person's browser, with OAuth 2.1, an authorization code and PKCE. It has no secret and does not register.
+Only the built-in clients `workspaces`, `mycelium` and `runtime` get a connection that acts as the person. The last two differ in what [Mycelium](#mycelium) and [Mycelium Runtime](#mycelium-runtime) describe. `workspaces` signs in through the person's browser, with OAuth 2.1, an authorization code and PKCE. It has no secret and does not register.
 
 1. Listen on a free port of the loopback address, at `http://127.0.0.1:<port>/callback` or `http://[::1]:<port>/callback`. Any other host or path is refused. `localhost` is refused too.
 2. Open `<origin>/oauth/authorize` in the person's browser with these parameters:
@@ -26,11 +26,15 @@ Only the built-in clients `workspaces` and `mycelium` get a connection that acts
    | `device`                | Optional. The computer's name, up to 60 characters: "Workspaces on _device_" |
 
 3. The person signs in and chooses Allow or Cancel. The browser opens `redirect_uri` with `state` and `iss`, and either `code` or `error=access_denied`. Check that `state` is the one sent and `iss` is the origin.
-4. Within 60 seconds, send `POST <origin>/oauth/token` as `application/x-www-form-urlencoded` with `grant_type=authorization_code`, `code`, `client_id`, `redirect_uri` and `code_verifier`. The answer is `{"access_token": "...", "token_type": "Bearer"}`. A code works once. A wrong or late one gets 400 `invalid_grant`.
+4. Within 10 minutes, send `POST <origin>/oauth/token` as `application/x-www-form-urlencoded` with `grant_type=authorization_code`, `code`, `client_id`, `redirect_uri` and `code_verifier`. The answer is `{"access_token": "...", "token_type": "Bearer"}`. A code works once. A wrong or late one gets 400 `invalid_grant`.
+
+An app can end its own connection: `POST <origin>/oauth/revoke` as `application/x-www-form-urlencoded` with `token` (RFC 7009). The answer is 200, also for a token that is unknown or was replaced, and then nothing ends.
 
 The token does not expire. The app is listed in Settings under Connected apps. When the person disconnects it there, its token is refused and its sockets close at once: sign in again.
 
-An app that registers itself always gets one group, whatever its name. A connection for one group or for all groups is for agents. It is refused here with 403 `agents_use_mcp`.
+An app that registers itself always gets one group, whatever its name. A connection for one group or for all groups is for agents. It is refused here with 403 `agents_use_mcp`. 401 always means that the token has ended or is unknown, also on the sockets and at `/mcp`. A token that belongs elsewhere gets 403.
+
+An app cannot make further connections: `POST /api/connections` is refused with 403 `sign_in_with_browser`.
 
 ### Mycelium
 
@@ -40,7 +44,23 @@ The client `mycelium` signs in the same way, with these differences:
 - `network` and `public_key` are needed too: the network ID, and the `x` of its Ed25519 key. See [signed-calls.md](signed-calls.md).
 - The answer to `POST /oauth/token` also has `network_token`, the token of a connection for all groups. It is for `/mcp`, `PUT /api/connected-app/groups` and `/api/live/instructions`. `access_token` acts as the person.
 
-Both are one entry in Connected apps, and disconnecting it ends both. Signing in again with the same `network` replaces both tokens and the key, and keeps the matched groups.
+Both are one entry in Connected apps. Disconnecting it, or revoking either token, ends both and deletes the matched groups. Signing in again with the same `network` replaces both tokens and the key, and keeps the matched groups. The old tokens end at once.
+
+If the person had connected that network by hand, the sign-in takes that entry over, with its name and its matched groups. Of several, it takes the one used last. Another person who signs in with the same `network` gets an entry of their own, and the first one stays as it is.
+
+A chat in No Group that comes from Mycelium keeps the access it was given. The first call signed for it by another connected app of the same person moves that access to this app, if it uses the same `chat` ID. Mycelium then no longer has it.
+
+### Mycelium Runtime
+
+The client `runtime` gets the same two tokens as `mycelium`, with these differences:
+
+- `redirect_uri` is a loopback address, as for `workspaces`. `MYCELIUM_URL` is not needed.
+- A person matches its groups in Settings. They are never matched on their own.
+
+Runtime finds all of this in what the server declares as `mycelium/person`:
+
+- `/.well-known/oauth-protected-resource` names the web API described here, `mycelium.artefacts`, and the client. It also says that ending the connection deletes the matched groups, and where a person removes it.
+- The capabilities of `/mcp` give the addresses: `api` is `/api`, `live` is `/api/live`, and `match_groups` is `/settings`.
 
 ## Errors
 
@@ -66,6 +86,8 @@ Every error is JSON: `{"code": "...", "message": "...", "errors": [{"field": "..
 | `GET /api/artefacts/:id/versions/:n/artboards/:artboard/image` | A PNG of one artboard of a design, by ID or name |
 | `POST /api/artefacts/:id/versions?base=:n&note=`               | Saves the body as a new version on top of `n`    |
 | `POST /api/artefacts/:id/versions/:n/restore`                  | Saves version `n` again as the newest            |
+
+Version numbers can have gaps, also for pages: a person can choose which older versions are kept, and the others are deleted. A deleted version answers 404. Take the version before another from the list, not from its number.
 
 An artefact:
 
@@ -246,10 +268,12 @@ Mycelium starts the import. Artefacts has no page for it.
     "instructions": { "total": 4, "done": 4, "problems": [] },
     "publicLinks": { "total": 3, "done": 1, "problems": [] }
   },
+  "olderVersionsLeft": 2430,
   "error": null
 }
 ```
 
+- `olderVersionsLeft` counts the versions that stay in Mycelium only, because an import brings the newest 20 of each artefact. It is 0 until Mycelium has been read.
 - `kinds` is `null` until Mycelium has been read. `done` counts everything that was handled, problems included. `pages` leaves out the instructions.
 - The import has finished when `state` is `done`. It has failed when `state` is `signed_out` and `error` says why. Artefacts then makes Mycelium's copies editable again.
 - No message on the socket at `/api/live` tells about the status. Ask for it again while `state` is `importing`.

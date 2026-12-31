@@ -58,6 +58,7 @@ export class ArtefactsRepository {
         'latest.size',
         'artefact.collectionId',
         'artefact.designSystemId',
+        'artefact.versionsToKeep',
         'addresses.name as address',
         'artefact.chatId',
         'artefact.authorKind as createdByKind',
@@ -197,13 +198,15 @@ export class ArtefactsRepository {
   }
 
   async linkArtboards(artefactId: string, artboards: string[]): Promise<void> {
-    if (artboards.length > 0) {
-      await this.db
-        .insertInto('artefactArtboards')
-        .values(artboards.map((sha256) => ({ artefactId, sha256 })))
-        .onConflict((existing) => existing.doNothing())
-        .execute()
-    }
+    await this.db.transaction().execute(async (transaction) => {
+      await transaction
+        .selectFrom('artefacts')
+        .select('id')
+        .where('id', '=', artefactId)
+        .forShare()
+        .executeTakeFirst()
+      await new ArtefactsRepository(transaction).addArtboards(artefactId, artboards)
+    })
   }
 
   async putData(artefactId: string, key: string, value: string, now: Date): Promise<DataEntry> {
@@ -238,12 +241,22 @@ export class ArtefactsRepository {
       .executeTakeFirstOrThrow()
   }
 
+  private async addArtboards(artefactId: string, artboards: string[]): Promise<void> {
+    if (artboards.length > 0) {
+      await this.db
+        .insertInto('artefactArtboards')
+        .values(artboards.map((sha256) => ({ artefactId, sha256 })))
+        .onConflict((existing) => existing.doNothing())
+        .execute()
+    }
+  }
+
   private async saveContent(artefactId: string, version: number, content: SavedContent): Promise<void> {
     await this.db
       .insertInto('artefactVersions')
       .values({ ...content.version, artefactId, version })
       .execute()
-    await this.linkArtboards(artefactId, content.artboards)
+    await this.addArtboards(artefactId, content.artboards)
     await this.db
       .insertInto('artefactTexts')
       .values({ artefactId, version, body: content.text })

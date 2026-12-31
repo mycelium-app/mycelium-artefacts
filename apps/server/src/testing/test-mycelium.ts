@@ -18,7 +18,11 @@ const AGENT = { kind: 'agent', name: 'Tidy the harbour' } as const
 export class TestMycelium {
   readonly files = new Map<string, Buffer>()
   readonly freezes: boolean[] = []
+  readonly filesRead: string[] = []
+  mostFilesAtOnce = 0
+  private filesInFlight = 0
   isFailing = false
+  filesUntilTokenIsRefused = Infinity
   delay: Promise<void> = Promise.resolve()
   exported: Exported = { groups: [], chats: [], collections: [], pages: [], artefacts: [] }
 
@@ -69,7 +73,7 @@ export class TestMycelium {
         sha256: this.file(content),
         note: null,
         author: index === 0 ? AGENT : SAM,
-        created_at: `2026-11-0${index + 2}T09:00:00Z`,
+        created_at: `2026-11-${String(index + 2).padStart(2, '0')}T09:00:00Z`,
       })),
       comments: [],
       data: [],
@@ -108,7 +112,7 @@ export class TestMycelium {
   private route(app: express.Express): void {
     app.use(express.json())
     app.use('/api/v1/export', (request, response, next) => {
-      if (request.headers.authorization === `Bearer ${TOKEN}`) {
+      if (request.headers.authorization === `Bearer ${TOKEN}` && this.filesUntilTokenIsRefused > 0) {
         next()
       } else {
         response.status(401).json({ error: 'unauthorised', message: 'Sign in to continue.' })
@@ -118,8 +122,13 @@ export class TestMycelium {
       response.json(this.exported)
     })
     app.get('/api/v1/export/files/:sha256', async (request, response) => {
+      this.filesRead.push(request.params.sha256)
+      this.filesInFlight += 1
+      this.mostFilesAtOnce = Math.max(this.mostFilesAtOnce, this.filesInFlight)
+      response.on('close', () => (this.filesInFlight -= 1))
       await this.delay
       const content = this.files.get(request.params.sha256)
+      this.filesUntilTokenIsRefused -= 1
 
       if (this.isFailing) {
         response.status(500).end()

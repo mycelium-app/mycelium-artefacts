@@ -23,6 +23,17 @@ export type ArtefactToSave = {
   address: { name: string; public: boolean } | null
 }
 
+export type SavedArtefact = {
+  kind: string
+  title: string
+  latestVersion: number
+  createdAt: Date
+  updatedAt: Date
+  versions: { version: number; createdAt: Date }[]
+  comments: { id: string; resolved: boolean }[]
+  data: { key: string; updatedAt: Date }[]
+}
+
 export type PageToSave = {
   row: Row<'pages'> & { id: string; ownerId: string }
   versions: Row<'pageVersions', 'pageId'>[]
@@ -170,6 +181,37 @@ export class ImportsRepository {
         .execute()
       await new ImportsRepository(transaction).replaceGrants({ pageId: id }, grants)
     })
+  }
+
+  async artefact(ownerId: string, id: string): Promise<SavedArtefact | undefined> {
+    const found = await this.db
+      .selectFrom('artefacts')
+      .select(['kind', 'title', 'latestVersion', 'createdAt', 'updatedAt'])
+      .where('id', '=', id)
+      .where('ownerId', '=', ownerId)
+      .executeTakeFirst()
+
+    if (!found) {
+      return undefined
+    }
+
+    const versions = await this.db
+      .selectFrom('artefactVersions')
+      .select(['version', 'createdAt'])
+      .where('artefactId', '=', id)
+      .execute()
+    const comments = await this.db
+      .selectFrom('comments')
+      .select(['id', 'resolved'])
+      .where('artefactId', '=', id)
+      .execute()
+    const data = await this.db
+      .selectFrom('artefactData')
+      .select(['key', 'updatedAt'])
+      .where('artefactId', '=', id)
+      .execute()
+
+    return { ...found, versions, comments, data }
   }
 
   async saveArtefact(artefact: ArtefactToSave): Promise<void> {

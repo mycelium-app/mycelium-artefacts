@@ -27,6 +27,7 @@
   import SidePanel from './SidePanel.svelte'
   import StarButton from './StarButton.svelte'
   import VersionList from './VersionList.svelte'
+  import VersionRule from './VersionRule.svelte'
 
   type Panel = 'comments' | 'history' | 'none'
 
@@ -51,9 +52,11 @@
     asked ??
       (phone.current && kind === 'design' && !router.isBare && !suggestions.first ? 'comments' : 'none'),
   )
+  const latest = $derived(versions.value?.[0]?.version)
+  const selected = $derived(versions.value?.find(({ version }) => version === picked)?.version ?? latest)
   const older = $derived(
-    openPanel === 'history' && picked !== undefined && picked !== versions.value?.[0]?.version
-      ? new StoredSource(kind, `/api/artefacts/${id}/versions/${picked}`, picked)
+    openPanel === 'history' && selected !== undefined && selected !== latest
+      ? new StoredSource(kind, `/api/artefacts/${id}/versions/${selected}`, selected)
       : undefined,
   )
   const systems = $derived((library.artefacts ?? []).filter((each) => each.kind === 'design_system'))
@@ -198,15 +201,12 @@
       <CommentsPanel {threads} onclose={() => show('comments')} />
     {:else if openPanel === 'history'}
       <SidePanel title="History" width={270} onclose={() => show('history')}>
+        <VersionRule kind="artefact" {id} rule={artefact.versionsToKeep} />
         {#if versions.error}<p class="error" role="alert">{versions.error}</p>{/if}
-        <VersionList
-          versions={versions.value ?? []}
-          selected={picked ?? versions.value?.[0]?.version}
-          onpick={(version) => (picked = version)}
-        />
+        <VersionList versions={versions.value ?? []} {selected} onpick={(version) => (picked = version)} />
         {#snippet foot()}
-          {#if older && picked}
-            {const version = $derived(picked)}
+          {#if older && selected}
+            {const version = $derived(selected)}
             <button
               type="button"
               class="button main wide"

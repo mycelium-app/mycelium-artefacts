@@ -14,6 +14,7 @@ import {
   MCP_PATH,
   MYCELIUM_CLIENT_ID,
   MYCELIUM_RETURN_PATH,
+  RUNTIME_CLIENT_ID,
   WORKSPACES_CLIENT_ID,
 } from '../constants.js'
 import { GroupsService } from '../groups/groups.service.js'
@@ -29,12 +30,22 @@ import type {
 
 const client = z.object({ name: z.string(), redirectUris: z.array(z.string()) })
 
-type Client = z.infer<typeof client> & { actsAs: AuthorizationDetails['actsAs'] }
+type Client = z.infer<typeof client> & Pick<AuthorizationDetails, 'actsAs' | 'forAllGroups'>
+
+const ON_THIS_COMPUTER = ['http://127.0.0.1/callback', 'http://[::1]/callback']
 
 const WORKSPACES: Client = {
   name: 'Workspaces',
-  redirectUris: ['http://127.0.0.1/callback', 'http://[::1]/callback'],
+  redirectUris: ON_THIS_COMPUTER,
   actsAs: 'person',
+  forAllGroups: false,
+}
+
+const RUNTIME: Client = {
+  name: 'Mycelium Runtime',
+  redirectUris: ON_THIS_COMPUTER,
+  actsAs: 'person',
+  forAllGroups: true,
 }
 
 function isRegistered(app: Client, address: string): boolean {
@@ -85,6 +96,7 @@ export class OauthService {
       returnsTo: returnsTo(app, request),
       actsAs: app.actsAs,
       groupId: app.actsAs === 'agent' ? await this.connections.waitingGroup(person.ownerId) : null,
+      forAllGroups: app.forAllGroups,
     }
   }
 
@@ -112,7 +124,6 @@ export class OauthService {
       await this.groups.get(person.ownerId, groupId)
     }
 
-    const isMycelium = request.client_id === MYCELIUM_CLIENT_ID
     const code = newToken()
     await this.codes.createCode({
       codeHash: hashToken(code),
@@ -121,8 +132,8 @@ export class OauthService {
       clientId: request.client_id,
       redirectUri: request.redirect_uri,
       codeChallenge: request.code_challenge,
-      network: isMycelium ? (request.network ?? null) : null,
-      publicKey: isMycelium ? (request.public_key ?? null) : null,
+      network: app.forAllGroups ? (request.network ?? null) : null,
+      publicKey: app.forAllGroups ? (request.public_key ?? null) : null,
       expiresAt: new Date(this.clock.now().getTime() + AUTHORIZATION_CODE_SECONDS * 1000),
     })
     address.searchParams.set('code', code)
@@ -173,8 +184,8 @@ export class OauthService {
 
     const hasNetwork = request.network !== undefined && request.public_key !== undefined
 
-    if (request.client_id === MYCELIUM_CLIENT_ID && !hasNetwork) {
-      throw badRequest('network_required', 'Mycelium did not send its network ID and public key.')
+    if (app.forAllGroups && !hasNetwork) {
+      throw badRequest('network_required', `${app.name} did not send its network ID and public key.`)
     }
 
     if (
@@ -195,18 +206,23 @@ export class OauthService {
       return WORKSPACES
     }
 
+    if (clientId === RUNTIME_CLIENT_ID) {
+      return RUNTIME
+    }
+
     if (clientId === MYCELIUM_CLIENT_ID) {
       return this.config.myceliumUrl
         ? {
             name: 'Mycelium',
             redirectUris: [`${this.config.myceliumUrl}${MYCELIUM_RETURN_PATH}`],
             actsAs: 'person',
+            forAllGroups: true,
           }
         : undefined
     }
 
     const { data } = client.safeParse(unseal(this.config.sessionSecret, 'oauth-client', clientId))
 
-    return data && { ...data, actsAs: 'agent' }
+    return data && { ...data, actsAs: 'agent', forAllGroups: false }
   }
 }

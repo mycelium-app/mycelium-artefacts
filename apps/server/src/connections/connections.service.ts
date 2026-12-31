@@ -129,6 +129,14 @@ export class ConnectionsService {
     this.events.announce(ownerId, { type: 'connections' })
   }
 
+  async revoke(token: string): Promise<void> {
+    const ownerId = await this.connections.deleteWithToken(hashToken(token))
+
+    if (ownerId) {
+      this.events.announce(ownerId, { type: 'connections' })
+    }
+  }
+
   async replaceGroups(token: string, { groups, assistants }: AppGroups): Promise<Connection> {
     const connection = await this.authenticate(token)
 
@@ -195,6 +203,16 @@ export class ConnectionsService {
     return connection
   }
 
+  async authenticateAgent(token: string): Promise<ConnectionRow> {
+    const connection = await this.authenticate(token)
+
+    if (connection.actsAs !== 'agent') {
+      throw forbidden('person_connection', 'This connection acts as a person, so it cannot call agent tools.')
+    }
+
+    return connection
+  }
+
   async followerOf(token: string): Promise<Follower> {
     const connection = await this.authenticate(token)
 
@@ -226,12 +244,7 @@ export class ConnectionsService {
   }
 
   async agentOf(token: string, call: ToolCall): Promise<Agent> {
-    const connection = await this.authenticate(token)
-
-    if (connection.actsAs !== 'agent') {
-      throw forbidden('person_connection', 'This connection acts as a person, so it cannot call agent tools.')
-    }
-
+    const connection = await this.authenticateAgent(token)
     const base = { kind: 'agent', ownerId: connection.ownerId, connectionId: connection.id } as const
 
     if (!connection.publicKey || !connection.network) {

@@ -144,7 +144,10 @@ export class ArtefactTools {
           return [html, details]
         }
 
-        const content = await this.artefacts.content(agent, id, artefact.latestVersion)
+        const content = await this.artefacts.content(agent, id, artefact.latestVersion, {
+          references: true,
+          html: false,
+        })
 
         if (artefact.kind === 'file') {
           return [

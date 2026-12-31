@@ -95,7 +95,7 @@ Memories, access requests that wait and changes that wait for approval are left 
 
 ## Contents
 
-`GET /export/files/<sha256>` answers with the stored bytes of a version, or of an artboard that a stored design names in `html_sha256`. The answer is 404 when Mycelium has no such content, or it belongs to someone else. Artefacts reads up to six at a time and checks each hash.
+`GET /export/files/<sha256>` answers with the stored bytes of a version, or of an artboard that a stored design names in `html_sha256`. The answer is 404 when Mycelium has no such content, or it belongs to someone else. Artefacts reads up to six at a time in all, only for the newest 20 versions of an artefact, and checks each hash.
 
 ## Read-only
 
@@ -111,6 +111,6 @@ Memories, access requests that wait and changes that wait for approval are left 
 2. Artefacts turns read-only on, reads everything, downloads what it does not have and saves it.
 3. If it fails or is cancelled on the way, Artefacts turns read-only off, and the person can try again.
 
-IDs, versions, authors, dates, comments, page data and addresses are kept. Groups are matched by name, and missing ones are created. Previews are drawn again. Instructions and the Swarm collection stay read-only here until Mycelium or Runtime follows them, see [instructions.md](instructions.md). Importing again adds what is new and brings changes over. It never replaces something that was changed or deleted here: it lists it instead.
+IDs, authors, dates, comments, page data and addresses are kept, and so are the newest 20 versions of each artefact with their numbers. Older versions stay in Mycelium only. Knowledge pages and instructions keep every version. Groups are matched by name, and missing ones are created. Previews are drawn again. Instructions and the Swarm collection stay read-only here until Mycelium or Runtime follows them, see [instructions.md](instructions.md). Importing again adds what is new and brings changes over. It never replaces something that was changed or deleted here: it lists it instead.
 
 A chat keeps its access when its app later signs calls with the same chat ID that Mycelium used, see [signed-calls.md](signed-calls.md). Importing again later leaves that access as it is. If Runtime gives imported chats new IDs, that access stays unused.

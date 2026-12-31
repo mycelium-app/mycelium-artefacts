@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte'
+  import { type Snippet, untrack } from 'svelte'
 
   import { parseMarkdown } from '@artefacts/page-format/markdown'
 
@@ -14,6 +14,7 @@
   import Columns from './Columns.svelte'
   import SidePanel from './SidePanel.svelte'
   import VersionList from './VersionList.svelte'
+  import VersionRule from './VersionRule.svelte'
 
   type Props = { page: PageSummary; header: Snippet; onclose: () => void }
   type Text = { title: string; body: string }
@@ -30,13 +31,16 @@
   let shown = $state.raw<{ version: PageVersion; title: string; comparison: ReturnType<typeof compare> }>()
   let isRestoring = $state(false)
 
-  const latest = $derived(versions.value?.[0]?.version)
-  const selected = $derived(versions.value?.find(({ version }) => version === (picked ?? latest)))
+  const listed = $derived(versions.value ?? [])
+  const latest = $derived(listed[0]?.version)
+  const selected = $derived(listed.find(({ version }) => version === picked) ?? listed[0])
+  const older = $derived(selected && listed[listed.indexOf(selected) + 1]?.version)
+  const compared = $derived(selected && `${selected.version} ${selected.updatedAt} ${older}`)
 
-  async function show(version: PageVersion): Promise<void> {
-    const [now, before] = await Promise.all([
+  async function show(version: PageVersion, before: number | undefined): Promise<void> {
+    const [now, earlier] = await Promise.all([
       api.get<Text>(`${path}/${version.version}`),
-      version.version > 1 ? api.get<Text>(`${path}/${version.version - 1}`) : undefined,
+      before ? api.get<Text>(`${path}/${before}`) : undefined,
     ])
 
     if (selected?.version === version.version) {
@@ -44,7 +48,7 @@
       shown = {
         version,
         title: now.title,
-        comparison: compare(parseMarkdown(before?.body ?? now.body), after),
+        comparison: compare(parseMarkdown(earlier?.body ?? now.body), after),
       }
     }
   }
@@ -65,8 +69,12 @@
   void versions.load()
 
   $effect(() => {
-    if (selected) {
-      show(selected).catch((error: unknown) => notices.fail(messageOf(error)))
+    if (compared) {
+      untrack(() => {
+        if (selected) {
+          show(selected, older).catch((error: unknown) => notices.fail(messageOf(error)))
+        }
+      })
     }
   })
 </script>
@@ -88,6 +96,9 @@
   </div>
   {#snippet panel()}
     <SidePanel title="History" width={270} {onclose}>
+      {#if !page.isReadOnly}
+        <VersionRule kind="page" id={page.id} rule={page.versionsToKeep} />
+      {/if}
       {#if versions.error}
         <p role="alert">{versions.error}</p>
       {/if}

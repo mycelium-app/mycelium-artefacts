@@ -389,8 +389,6 @@ export class ArtefactsService {
     const { baseVersion, prepared } = await build(await this.found(actor.ownerId, id))
     const sha256 = await this.files.save(prepared.bytes)
 
-    await this.artefacts.linkArtboards(id, prepared.artboards)
-
     const suggestionId = await this.suggestions.create({
       ...author,
       ownerId: actor.ownerId,
@@ -405,6 +403,8 @@ export class ArtefactsService {
       reason: note ?? '',
       createdAt: this.clock.now(),
     })
+
+    await this.artefacts.linkArtboards(id, prepared.artboards)
     this.events.announce(actor.ownerId, { type: 'suggestions', id })
 
     return { outcome: 'suggested', suggestionId }
@@ -445,11 +445,7 @@ export class ArtefactsService {
 
     const baseRow = await this.artefacts.findVersion(artefact.id, base)
 
-    if (!baseRow) {
-      throw notFound('The version this change started from')
-    }
-
-    if (artefact.kind !== 'design') {
+    if (!baseRow || artefact.kind !== 'design') {
       throw conflict(
         'changed_since',
         `This was changed after version ${base}. Open version ${artefact.latestVersion}, then make your change again.`,

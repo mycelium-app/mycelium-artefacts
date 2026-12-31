@@ -110,5 +110,6 @@ export type TokenImport = z.infer<typeof tokenImport>
 export type ImportStatus = {
   state: 'signed_out' | 'importing' | 'done'
   kinds: Record<ImportKind, KindProgress> | null
+  olderVersionsLeft: number
   error: string | null
 }

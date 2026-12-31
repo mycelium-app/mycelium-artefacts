@@ -2,7 +2,16 @@ import { api, messageOf } from './api'
 import { library } from './library.svelte'
 import { notices } from './notices.svelte'
 import { router } from './router.svelte'
-import type { Artefact, ArtefactKind, Collection, Decision, Page, Settings, TargetKind } from './wire'
+import type {
+  Artefact,
+  ArtefactKind,
+  Collection,
+  Decision,
+  Page,
+  Settings,
+  TargetKind,
+  VersionRule,
+} from './wire'
 
 type Starred = { id: string; isStarred: boolean }
 type Place = { collectionId: string; parentId: string | null }
@@ -156,6 +165,31 @@ export function saveSettings(change: Partial<Pick<Settings, 'appearance' | 'desi
     send: () => api.patch('/api/settings', change),
     keep: () => library.refresh(['settings']),
     failure: 'The setting was not saved.',
+  })
+}
+
+export function saveGeneralVersionsToKeep(rule: VersionRule, isConfirmed = false): void {
+  void library.changes.run({
+    ids: ['settings'],
+    patch: { versionsToKeep: rule },
+    send: () => api.put('/api/settings/versions-to-keep', { rule, confirmed: isConfirmed }),
+    keep: () => library.refresh(['settings']),
+    failure: 'The rule was not saved.',
+  })
+}
+
+export function saveOwnVersionsToKeep(
+  kind: 'artefact' | 'page',
+  id: string,
+  rule: VersionRule | null,
+  isConfirmed = false,
+): void {
+  void library.changes.run({
+    ids: [id],
+    patch: { versionsToKeep: rule },
+    send: () => api.put(`/api/${LISTS[kind]}/${id}/versions-to-keep`, { rule, confirmed: isConfirmed }),
+    keep: () => library.refresh([LISTS[kind]]),
+    failure: 'The rule was not saved.',
   })
 }
 

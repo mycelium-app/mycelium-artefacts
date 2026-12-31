@@ -20,31 +20,31 @@ export class SearchRepository {
     const allowed = (level: string) =>
       readerId ? sql`${sql.raw(level)}(item.id, ${readerId}::uuid) <> 'none'` : sql`true`
     const within = collectionId ? sql`item.collection_id = ${collectionId}::uuid` : sql`true`
+    const wanted = sql`to_tsquery('english', ${words})`
     const options = `StartSel=${HIT_START}, StopSel=${HIT_END}, MaxWords=32, MinWords=16`
 
     const found = await sql<FoundText>`
-      with wanted as (select to_tsquery('english', ${words}) as query),
-      matches as (
+      with matches as (
         select 'page' as kind, item.id, null as artefact_kind, item.title, item.collection_id,
-          item.edited_at, left(item.body, 250000) as body, ts_rank(item.search, wanted.query) as rank
-        from pages item, wanted
-        where item.owner_id = ${ownerId} and item.search @@ wanted.query
+          item.edited_at, left(item.body, 250000) as body, ts_rank(item.search, ${wanted}) as rank
+        from pages item
+        where item.owner_id = ${ownerId} and item.search @@ ${wanted}
           and ${kind !== 'artefacts'} and ${allowed('page_level')} and ${within}
         union all
         select 'artefact', item.id, item.kind, item.title, item.collection_id, item.updated_at, texts.body,
-          ts_rank(setweight(to_tsvector('english', item.title), 'A') || texts.search, wanted.query)
-        from artefacts item join artefact_texts texts on texts.artefact_id = item.id, wanted
+          ts_rank(setweight(to_tsvector('english', item.title), 'A') || texts.search, ${wanted})
+        from artefacts item join artefact_texts texts on texts.artefact_id = item.id
         where item.owner_id = ${ownerId}
-          and (texts.search @@ wanted.query
-            or (setweight(to_tsvector('english', item.title), 'A') || texts.search) @@ wanted.query)
+          and (texts.search @@ ${wanted}
+            or (setweight(to_tsvector('english', item.title), 'A') || texts.search) @@ ${wanted})
           and ${kind !== 'pages'} and ${allowed('artefact_level')} and ${within}
         order by rank desc, edited_at desc
         limit ${MOST_SEARCH_RESULTS}
       )
       select matches.kind, matches.id, matches.artefact_kind, matches.title, matches.collection_id,
         collections.name as collection_name, matches.edited_at,
-        ts_headline('english', regexp_replace(matches.body, ${MARKDOWN_LINK}, '\\1', 'g'), wanted.query, ${options}) as snippet
-      from wanted, matches left join collections on collections.id = matches.collection_id
+        ts_headline('english', regexp_replace(matches.body, ${MARKDOWN_LINK}, '\\1', 'g'), ${wanted}, ${options}) as snippet
+      from matches left join collections on collections.id = matches.collection_id
       order by matches.rank desc, matches.edited_at desc`.execute(this.db)
 
     return found.rows

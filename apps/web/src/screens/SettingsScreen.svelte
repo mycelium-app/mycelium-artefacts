@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { saveSettings } from '../lib/actions.svelte'
+  import { saveGeneralVersionsToKeep, saveSettings } from '../lib/actions.svelte'
   import { dialogs } from '../lib/dialogs.svelte'
   import { whenOf } from '../lib/format'
   import { library } from '../lib/library.svelte'
@@ -7,7 +7,8 @@
   import { iconOf } from '../lib/ui/icons'
   import Menu, { type MenuItem } from '../lib/ui/Menu.svelte'
   import Select from '../lib/ui/Select.svelte'
-  import type { Connection } from '../lib/wire'
+  import { keepsAtLeast, versionOptions } from '../lib/versions'
+  import type { Connection, VersionRule } from '../lib/wire'
   import Narrow from './Narrow.svelte'
 
   const ICONS = { all_groups: 'app', person: 'folder', group: 'globe' } as const
@@ -20,6 +21,16 @@
       .filter((artefact) => artefact.kind === 'design_system')
       .map(({ id, title }) => ({ value: id, label: title })),
   ])
+
+  function chooseVersionsToKeep(next: VersionRule): void {
+    if (keepsAtLeast(next, settings.versionsToKeep)) {
+      saveGeneralVersionsToKeep(next)
+
+      return
+    }
+
+    dialogs.open({ kind: 'keep-versions', place: 'settings', rule: next })
+  }
 
   function useOf({ lastUsedAt, waitsForSignIn }: Connection): string {
     if (waitsForSignIn) {
@@ -83,6 +94,18 @@
       value={settings.designSystemId}
       options={systems}
       onchange={(designSystemId) => saveSettings({ designSystemId })}
+    />
+  </div>
+
+  <div class="line">
+    <span>Versions to keep</span>
+    <Select
+      look="quiet"
+      align="end"
+      label="Versions to keep"
+      value={settings.versionsToKeep}
+      options={versionOptions()}
+      onchange={chooseVersionsToKeep}
     />
   </div>
 

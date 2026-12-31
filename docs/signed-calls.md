@@ -64,7 +64,7 @@ Whoever can read the private key can sign for any group. If agents run as the sa
 
 A connection made for one fixed group does not sign: every call gets that group. A connection for all groups signs, and works like this:
 
-1. A person connects the app in Settings, Connected apps, with its network ID and public key. They get a token, shown once.
+1. A person connects the app in Settings, Connected apps, with its network ID and public key. They get a token, shown once. Mycelium Runtime can sign in instead, see [app-api.md](app-api.md#mycelium-runtime).
 2. The app sends its groups with `PUT /api/connected-app/groups` and `Authorization: Bearer <token>`:
 
    ```json

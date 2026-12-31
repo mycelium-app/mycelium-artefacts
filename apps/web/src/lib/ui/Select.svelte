@@ -6,6 +6,7 @@
     label: string
     icon?: IconName
     colour?: string | null
+    lineAfter?: boolean
   }
 </script>
 
@@ -20,10 +21,11 @@
     options: Option<Value>[]
     look?: 'filter' | 'field' | 'quiet'
     align?: Align
+    text?: string
     onchange: (value: Value) => void
   }
 
-  let { label, value, options, look = 'filter', align = 'start', onchange }: Props = $props()
+  let { label, value, options, look = 'filter', align = 'start', text, onchange }: Props = $props()
 
   let trigger = $state<HTMLButtonElement>()
   let isOpen = $state(false)
@@ -51,14 +53,14 @@
   bind:this={trigger}
   type="button"
   class="select {look}"
-  aria-label="{label}: {current?.label ?? ''}"
+  aria-label="{label}: {text ?? current?.label ?? ''}"
   aria-haspopup="listbox"
   aria-expanded={isOpen}
   onclick={() => (isOpen = !isOpen)}
   onkeydown={press}
 >
   {#if current?.icon && look === 'field'}<Icon name={current.icon} colour={current.colour} />{/if}
-  <span>{current?.label ?? label}</span>
+  <span>{text ?? current?.label ?? label}</span>
   <Icon name="down" size={14} />
 </button>
 
@@ -85,6 +87,9 @@
         {#if option.icon}<Icon name={option.icon} colour={option.colour} />{/if}
         <span class="option">{option.label}</span>
       </button>
+      {#if option.lineAfter}
+        <div class="menu-line" role="separator"></div>
+      {/if}
     {/each}
   </Surface>
 {/if}

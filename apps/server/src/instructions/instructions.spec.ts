@@ -96,9 +96,12 @@ it('is only for an app that is connected for all groups, and ends when it is dis
     .post('/api/connections', { access: 'group', name: 'Claude', groupId: work })
     .expect(201)
 
-  for (const bearer of [one.token, 'mya_wrong']) {
+  for (const [bearer, status] of [
+    [one.token, '403'],
+    ['mya_wrong', '401'],
+  ]) {
     const [refused] = await once(await connect(bearer), 'error')
-    expect(String(refused)).toContain('401')
+    expect(String(refused)).toContain(status)
   }
 
   const { socket } = await follow()

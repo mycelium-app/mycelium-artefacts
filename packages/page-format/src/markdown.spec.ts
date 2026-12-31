@@ -24,6 +24,12 @@ describe('Markdown that comes back as it was written', () => {
     ['a line break', 'One\\\nTwo'],
     ['links', 'See [Architecture](page:' + ID + ') and [the site](https://example.com/a_b "Title")'],
     ['a bare address', 'See https://example.com/a_b_c?x=1&y=2, then stop'],
+    ['a bare address before a colon', 'See https://example.com/a: next, and https://example.com/b:'],
+    [
+      'a bare address before other punctuation',
+      'https://example.com/a; https://example.com/b. (https://example.com/c)',
+    ],
+    ['a bare address with a port', 'See https://example.com:8080/a:b, then stop'],
     ['an image', 'Before ![Chart](https://example.com/a.png) after'],
     [
       'an embed',
@@ -34,6 +40,14 @@ describe('Markdown that comes back as it was written', () => {
     ['HTML, which stays text', '<div>Hello</div>'],
   ])('%s', (_, markdown) => {
     expect(roundTrip(markdown)).toBe(markdown)
+  })
+
+  it('leaves a colon after a bare address out of the link', () => {
+    const [address, colon] = parseMarkdown('https://example.com/a: next').child(0).children
+
+    expect(address?.marks[0]?.attrs['href']).toBe('https://example.com/a')
+    expect(colon?.text).toBe(': next')
+    expect(colon?.marks).toEqual([])
   })
 
   it('settles after one pass', () => {

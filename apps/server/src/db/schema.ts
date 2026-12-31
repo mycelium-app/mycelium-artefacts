@@ -1,5 +1,7 @@
 import type { ColumnType, Generated } from 'kysely'
 
+import type { VersionRule } from '../retention/retention.schemas.js'
+
 export type ArtefactKind =
   | 'design'
   | 'page'
@@ -35,6 +37,7 @@ export type Database = {
     appearance: Generated<'system' | 'light' | 'dark'>
     designSystemId: string | null
     keepsInstructions: Generated<boolean>
+    versionsToKeep: Generated<VersionRule>
     createdAt: Created
   }
   sessions: { tokenHash: string; userId: string; expiresAt: Date; createdAt: Created }
@@ -100,6 +103,7 @@ export type Database = {
     version: Generated<number>
     ownAccess: Generated<boolean>
     layer: string | null
+    versionsToKeep: VersionRule | null
     editedByKind: AuthorKind
     editedByName: string
     editedAt: Created
@@ -125,6 +129,7 @@ export type Database = {
     designSystemId: string | null
     connectionId: string | null
     chatId: string | null
+    versionsToKeep: VersionRule | null
     createdAt: Created
     updatedAt: Created
   }
@@ -183,6 +188,7 @@ export type Database = {
       createdAt: Created
     }
   stars: Target & { userId: string; createdAt: Created }
+  unusedFiles: { sha256: string; since: Date }
   importedItems: {
     ownerId: string
     kind: string

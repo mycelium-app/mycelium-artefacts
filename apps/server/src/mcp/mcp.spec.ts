@@ -3,8 +3,9 @@ import type { AddressInfo } from 'node:net'
 
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import request from 'supertest'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { FilesRepository } from '../artefacts/files.repository.js'
 import { CALL_META_KEY } from '../constants.js'
 import { NETWORK, PUBLIC_KEY, signCall } from '../testing/signing.js'
 import { createTestApp, type TestApp, type TestPerson } from '../testing/test-app.js'
@@ -110,6 +111,9 @@ it.each([
         'mycelium/instructions': {
           addresses: { groups: '/api/connected-app/groups', live: '/api/live/instructions' },
         },
+        'mycelium/person': {
+          addresses: { api: '/api', live: '/api/live', match_groups: '/settings' },
+        },
       },
     })
   },
@@ -160,6 +164,19 @@ describe('artefacts', () => {
     expect((await call('read_artifact', { artifact: id, artboard: 'login' })).texts[0]).toContain(
       '<p>Hello</p>',
     )
+  })
+
+  it('that are designs are listed without opening their artboards', async () => {
+    const id = idIn((await call('create_artifact', { kind: 'design', title: 'Screens' })).text)
+    await call('design_set_artboard', { artifact: id, name: 'Login', html: '<p>Hello</p>' })
+    await call('design_set_artboard', { artifact: id, name: 'Home', html: '<p>Home</p>' })
+    const read = vi.spyOn(test.app.get(FilesRepository), 'read')
+
+    const summary = await call('read_artifact', { artifact: id })
+
+    expect(summary.text).toContain('- artboard "Home" (a2)')
+    expect(read).toHaveBeenCalledTimes(1)
+    read.mockRestore()
   })
 
   it('give back what people left on them', async () => {
