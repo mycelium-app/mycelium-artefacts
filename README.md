@@ -1,8 +1,8 @@
-# Mycelium Artefacts
-
-> <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mycelium-app/mycelium-artefacts/HEAD/docs/ai-x-dark.svg"><img align="left" width="96" height="96" alt="AI:X" src="docs/ai-x-light.svg"></picture>
+> <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mycelium-app/mycelium-artefacts/HEAD/docs/ai-x-dark.svg"><img align="left" width="72" height="72" alt="AI:X" src="docs/ai-x-light.svg"></picture>
 > **This software is [AI made](https://0rwx.com/).**<br>
-> This software is serving a relatively simple purpose, no stability issues found yet. It builds on existing solved problems from Mycelium (legacy). My confidence level of this project is 4/5.
+> This software is serving a relatively simple purpose, no stability issues found yet. It builds on existing solved problems from Mycelium (legacy). My confidence level of this project is 4/5.<br clear="left">
+
+# Mycelium Artefacts
 
 Artefacts and pages that people and their agents make together: designs, web pages, documents, slides, dashboards and files, with versions, comments and public links.
 
